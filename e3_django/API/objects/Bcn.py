@@ -156,10 +156,7 @@ class Bcn:
         values = list(self.values(study_period, quantities))
 
         if self.rvBool:
-            print(self.altID)
-            print(values)
             values = self.residual_value(study_period, values)
-            print(values)
 
         discounted_values = discount_values(rate, values)
 
