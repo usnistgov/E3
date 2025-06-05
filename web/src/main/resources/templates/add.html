@@ -1,6 +1,15 @@
 <!DOCTYPE HTML>
 <html xmlns:th="https://www.thymeleaf.org" lang=en>
 <head th:replace="~{fragments/base :: head (~{::title}, ~{}, ~{})}">
+    <!-- Google tag (gtag.js) -->
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-4C2QEP8S5F"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag('js', new Date());
+
+        gtag('config', 'G-4C2QEP8S5F');
+    </script>
     <title>E3 - Create API Key</title>
 </head>
 <body class="bg-base-darker">
