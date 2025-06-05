@@ -10,8 +10,8 @@ public interface PresentValueFormula {
      *
      * @param value the value to get the present value of.
      * @param rate the discount rate to calculate with.
-     * @param timeStep the time-step to calculate for.
+     * @param year the time-step to calculate for.
      * @return the present value of the given value.
      */
-    double presentValue(double value, double rate, double timeStep);
+    double presentValue(double value, double rate, double year);
 }

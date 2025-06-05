@@ -3,6 +3,7 @@ package gov.nist.eee.pipeline.discounted;
 import gov.nist.eee.error.E3Exception;
 import gov.nist.eee.object.Model;
 import gov.nist.eee.object.input.Analysis;
+import gov.nist.eee.object.input.Bcn;
 import gov.nist.eee.object.input.Input;
 import gov.nist.eee.object.input.TimestepComp;
 import gov.nist.eee.object.tree.Tree;
@@ -38,6 +39,7 @@ public class DiscountedPipeline
     private Cell<Result<Map<Integer, Cell<List<Double>>>, E3Exception>> cValues;
     private Cell<Double> cDiscountRate;
     private Cell<PresentValueFormula> cPresentValueFormula;
+    private Cell<Map<Integer, Double>> cTimesteps;
 
     private Cell<CellSink<Double>> cDiscountReal;
     private Cell<CellSink<Double>> cDiscountNominal;
@@ -58,6 +60,10 @@ public class DiscountedPipeline
                 (isReal, real, nominal) -> isReal ? real : nominal
         );
 
+        // Get the custom timesteps for each BCN - can be null
+        var cBcns = sInput.map(Input::bcnObjects).hold(List.of());
+        cTimesteps = Util.toMap(cBcns, Bcn::id, Bcn::timestep);
+
         cPresentValueFormula = sAnalysis.map(Analysis::timestepComp)
                 .hold(TimestepComp.END_OF_YEAR)
                 .map(DiscountedPipeline::getPresentValueFormula);
@@ -70,14 +76,31 @@ public class DiscountedPipeline
         return cValues.lift(
                 cDiscountRate,
                 cPresentValueFormula,
-                (values, discountRate, presentValueFormula) -> values.map(v -> {
+                cTimesteps,
+                (values, discountRate, presentValueFormula, timesteps) -> values.map(v -> {
                     var result = new HashMap<Integer, Cell<List<Double>>>();
 
-                    for (var entry : v.entrySet()) {
+                    for (int i = 0; i < v.size(); i++) {
+                        var value = v.get(i);
+                        var timestep = timesteps.get(i);
+
                         result.put(
-                                entry.getKey(),
-                                entry.getValue().map(entryValue ->
-                                        discountValues(entryValue, discountRate, presentValueFormula)
+                                i,
+                                value.map(entryValue -> {
+                                            if (timestep != null) {
+                                                return discountValues(entryValue, discountRate, (value1, rate, year) -> {
+                                                    if (value1 == 0.0)
+                                                        return 0.0;
+
+                                                    if (year== 0.0)
+                                                        return value1;
+
+                                                    return value1 * Math.pow(1.0 / (1.0 + rate), year - (1 - timestep));
+                                                });
+                                            }
+
+                                            return discountValues(entryValue, discountRate, presentValueFormula);
+                                        }
                                 )
                         );
                     }

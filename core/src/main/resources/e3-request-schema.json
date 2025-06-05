@@ -282,6 +282,11 @@
             "description": "Unit of BCN which is used to group together similar BCNs for reporting purposes. e.g. for a BCN defining an energy consumption of 100MW, unit would be \"MW\".",
             "type": "string",
             "default": null
+          },
+          "timestep": {
+            "description": "Custom timestep for this BCN",
+            "type": "number",
+            "default": null
           }
         },
         "required": [

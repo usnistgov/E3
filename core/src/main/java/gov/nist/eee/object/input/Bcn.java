@@ -1,5 +1,7 @@
 package gov.nist.eee.object.input;
 
+import org.jetbrains.annotations.Nullable;
+
 import java.util.List;
 
 public record Bcn (
@@ -20,6 +22,7 @@ public record Bcn (
     double quantity,
     VarRate quantityVarRate,
     List<Double> quantityVarValue,
-    String quantityUnit
+    String quantityUnit,
+    @Nullable Double timestep
 ){}
 
