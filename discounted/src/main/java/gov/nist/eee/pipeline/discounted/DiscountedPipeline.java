@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-@Pipeline(name = "discounted", dependencies = {ResidualValuePipeline.class})
+@Pipeline(name = "discounted", dependencies = { ResidualValuePipeline.class })
 @OutputMapper(ResultOutputMapper.class)
 public class DiscountedPipeline
         extends CellPipeline<Result<Map<Integer, Cell<List<Double>>>, E3Exception>>
@@ -57,12 +57,11 @@ public class DiscountedPipeline
         cDiscountRate = sOutputReal.hold(true).lift(
                 Cell.switchC((Cell) cDiscountReal),
                 Cell.switchC((Cell) cDiscountNominal),
-                (isReal, real, nominal) -> isReal ? real : nominal
-        );
+                (isReal, real, nominal) -> isReal ? real : nominal);
 
         // Get the custom timesteps for each BCN - can be null
         var cBcns = sInput.map(Input::bcnObjects).hold(List.of());
-        cTimesteps = Util.toMap(cBcns, Bcn::id, Bcn::timestep);
+        cTimesteps = Util.toMap(cBcns, Bcn::id, Bcn::timestepOffset);
 
         cPresentValueFormula = sAnalysis.map(Analysis::timestepComp)
                 .hold(TimestepComp.END_OF_YEAR)
@@ -80,34 +79,31 @@ public class DiscountedPipeline
                 (values, discountRate, presentValueFormula, timesteps) -> values.map(v -> {
                     var result = new HashMap<Integer, Cell<List<Double>>>();
 
-                    for (int i = 0; i < v.size(); i++) {
-                        var value = v.get(i);
-                        var timestep = timesteps.get(i);
+                    for (var entry : v.entrySet()) {
+                        var value = entry.getValue();
+                        var timestep = timesteps.get(entry.getKey());
 
                         result.put(
-                                i,
+                                entry.getKey(),
                                 value.map(entryValue -> {
-                                            if (timestep != null) {
-                                                return discountValues(entryValue, discountRate, (value1, rate, year) -> {
-                                                    if (value1 == 0.0)
-                                                        return 0.0;
+                                    if (timestep != null) {
+                                        return discountValues(entryValue, discountRate, (value1, rate, year) -> {
+                                            if (value1 == 0.0)
+                                                return 0.0;
 
-                                                    if (year== 0.0)
-                                                        return value1;
+                                            if (year == 0.0)
+                                                return value1;
 
-                                                    return value1 * Math.pow(1.0 / (1.0 + rate), year - (1 - timestep));
-                                                });
-                                            }
+                                            return value1 * Math.pow(1.0 / (1.0 + rate), year + timestep);
+                                        });
+                                    }
 
-                                            return discountValues(entryValue, discountRate, presentValueFormula);
-                                        }
-                                )
-                        );
+                                    return discountValues(entryValue, discountRate, presentValueFormula);
+                                }));
                     }
 
                     return result;
-                })
-        );
+                }));
     }
 
     @Override
@@ -124,26 +120,24 @@ public class DiscountedPipeline
         return Util.createInputModel(
                 cDiscountReal.lift(cDiscountNominal, DiscountedPipeline::addDoubleInputs),
                 new Cell<>(integerInputs -> {
-                })
-        );
+                }));
     }
 
     private static Consumer<Tree<String, CellSink<Double>>> addDoubleInputs(
             CellSink<Double> cDiscountRateReal,
-            CellSink<Double> cDiscountRateNominal
-    ) {
+            CellSink<Double> cDiscountRateNominal) {
         return doubleInputs -> {
-            doubleInputs.add(new String[]{"analysisObject", "discountRateReal"}, cDiscountRateReal);
-            doubleInputs.add(new String[]{"analysisObject", "discountRateNominal"}, cDiscountRateNominal);
+            doubleInputs.add(new String[] { "analysisObject", "discountRateReal" }, cDiscountRateReal);
+            doubleInputs.add(new String[] { "analysisObject", "discountRateNominal" }, cDiscountRateNominal);
         };
     }
-
 
     /**
      * Gets the matching present value formula based on the time-step comp.
      *
      * @param timestepComp the time-step comp of the current model.
-     * @return the present value functional interface that corresponds to the given time-step comp.
+     * @return the present value functional interface that corresponds to the given
+     *         time-step comp.
      */
     public static PresentValueFormula getPresentValueFormula(@Nullable TimestepComp timestepComp) {
         if (timestepComp == null)
@@ -157,7 +151,8 @@ public class DiscountedPipeline
     }
 
     /**
-     * Calculates the discounted values form the given values list, discount rate, and present value formula.
+     * Calculates the discounted values form the given values list, discount rate,
+     * and present value formula.
      *
      * @param values  the values to discount.
      * @param rate    the discount rate.

@@ -283,7 +283,7 @@
             "type": "string",
             "default": null
           },
-          "timestep": {
+          "timestepOffset": {
             "description": "Custom timestep for this BCN",
             "type": "number",
             "default": null

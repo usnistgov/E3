@@ -5,3 +5,5 @@
 /.idea/
 .jqwik-database
 */out/
+bin/
+.vscode/
