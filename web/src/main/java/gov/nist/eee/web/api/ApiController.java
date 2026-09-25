@@ -6,18 +6,22 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.networknt.schema.ValidationMessage;
 import gov.nist.eee.E3;
-import gov.nist.eee.Subscription;
 import gov.nist.eee.object.input.Alternative;
 import gov.nist.eee.object.input.Analysis;
 import gov.nist.eee.object.input.Bcn;
 import gov.nist.eee.object.input.Input;
 import gov.nist.eee.util.Result;
 import gov.nist.eee.validation.JsonSchemaValidator;
+import gov.nist.eee.web.E3Error;
+import gov.nist.eee.web.E3ErrorType;
 import gov.nist.eee.web.exceptions.ApiTokenException;
 import gov.nist.eee.tuple.Tuple2;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -49,7 +53,7 @@ public class ApiController {
     private final ObjectMapper mapper;
 
     private final JsonSchemaValidator mainValidator;
-    private HashMap<String, Tuple2<JsonSchemaValidator, JavaType>> extensions;
+    private HashMap<String, Tuple2<JsonSchemaValidator, JavaType>> extensions = new HashMap<>();
 
     public ApiController(ApiTokenRepository repository, ObjectMapper mapper) {
         this.mapper = mapper;
@@ -80,7 +84,7 @@ public class ApiController {
                 result.put(annotation.key(), new Tuple2<>(validator, type));
             }
 
-            System.out.println("Extensions " + result.toString());
+            log.debug("Extensions {}", result);
 
             return result;
         }).listen(result -> {
@@ -105,7 +109,7 @@ public class ApiController {
 
             return new Result.Success<>(payloadJsonNode);
         } catch (JsonProcessingException e) {
-            throw new RuntimeException(e);
+            throw new HttpMessageNotReadableException("Request body could not be parsed as JSON", e);
         }
     }
 
@@ -143,11 +147,23 @@ public class ApiController {
         var bcnType = mapper.getTypeFactory().constructCollectionLikeType(ArrayList.class, Bcn.class);
         var alternativeType = mapper.getTypeFactory().constructCollectionLikeType(ArrayList.class, Alternative.class);
 
+        // The main object and the two arrays are required by the schema, so a missing one means the payload is
+        // malformed rather than an internal failure.
+        var analysisNode = properties.get("analysisObject");
+        if (analysisNode == null)
+            throw new HttpMessageNotReadableException("Request body is missing the required \"analysisObject\" property", (Throwable) null);
+        var bcnNode = properties.get("bcnObjects");
+        if (bcnNode == null)
+            throw new HttpMessageNotReadableException("Request body is missing the required \"bcnObjects\" property", (Throwable) null);
+        var alternativeNode = properties.get("alternativeObjects");
+        if (alternativeNode == null)
+            throw new HttpMessageNotReadableException("Request body is missing the required \"alternativeObjects\" property", (Throwable) null);
+
         try {
             // Deserialize default objects
-            var analysisObject = mapper.treeToValue(properties.get("analysisObject"), Analysis.class);
-            List<Alternative> alternativeObjects = mapper.treeToValue(properties.get("alternativeObjects"), alternativeType);
-            List<Bcn> bcnObjects = mapper.treeToValue(properties.get("bcnObjects"), bcnType);
+            var analysisObject = mapper.treeToValue(analysisNode, Analysis.class);
+            List<Alternative> alternativeObjects = mapper.treeToValue(alternativeNode, alternativeType);
+            List<Bcn> bcnObjects = mapper.treeToValue(bcnNode, bcnType);
 
             // Deserialize extension objects
             var deserializedExtensions = new HashMap<String, Object>();
@@ -172,7 +188,7 @@ public class ApiController {
 
             return new Input(analysisObject, alternativeObjects, bcnObjects, deserializedExtensions);
         } catch (JsonProcessingException e) {
-            throw new RuntimeException(e);
+            throw new HttpMessageNotReadableException("Request body could not be mapped to an E3 input object", e);
         }
     }
 
@@ -216,21 +232,27 @@ public class ApiController {
         log.debug("RUNNING E3");
 
         ForkJoinPool.commonPool().submit(() -> {
-            Subscription subscription = null;
             var now = System.currentTimeMillis();
             try {
-                var result = e3.analyze(input);
-                output.setResult(result);
+                output.setResult(e3.analyze(input));
             } catch (Exception e) {
-                e.printStackTrace();
-                output.setErrorResult(e.getMessage());
+                log.error("E3 analysis failed", e);
+                output.setErrorResult(errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, E3ErrorType.SERVER_ERROR,
+                        "Could not run E3, try again later"));
             } finally {
-                if (subscription != null) subscription.unsubscribe();
+                log.info("E3 took {}ms.", System.currentTimeMillis() - now);
             }
-            log.info("E3 took {}ms.", System.currentTimeMillis() - now);
         });
 
         return output;
+    }
+
+    /**
+     * Builds an error body for a deferred result. A deferred error result has to be a response entity; a bare string
+     * would be resolved as a view name instead of being written to the response.
+     */
+    private static ResponseEntity<E3Error> errorResponse(HttpStatus status, E3ErrorType type, String message) {
+        return ResponseEntity.status(status).body(new E3Error(type, LocalDateTime.now(), status, message));
     }
 
     /**
@@ -263,10 +285,12 @@ public class ApiController {
         if (inputResult instanceof Result.Success<Input, Set<ValidationMessage>> success) {
             return sendInput(e3, output, success.value());
         } else if (inputResult instanceof Result.Failure<Input, Set<ValidationMessage>> failure) {
-            output.setErrorResult(failure.error());
+            output.setErrorResult(errorResponse(HttpStatus.BAD_REQUEST, E3ErrorType.VALIDATION_ERROR,
+                    failure.error().toString()));
             return output;
         } else {
-            output.setErrorResult("Could not run E3, try again later");
+            output.setErrorResult(errorResponse(HttpStatus.INTERNAL_SERVER_ERROR, E3ErrorType.SERVER_ERROR,
+                    "Could not run E3, try again later"));
             return output;
         }
     }
