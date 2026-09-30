@@ -45,7 +45,7 @@ dependencies {
     implementation 'org.jetbrains:annotations:23.0.0'
 }
 
-compileTestJava {
+compileJava {
     // To enable argument names in reporting and debugging
     options.compilerArgs += '-parameters'
 }

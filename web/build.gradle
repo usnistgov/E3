@@ -64,17 +64,6 @@ dependencies {
 
 bootRun {
     mainClass = "gov.nist.eee.web.E3Application"
-
-    dependsOn ':discounted:jar'
-    dependsOn ':measures:jar'
-    dependsOn ':optional:jar'
-    dependsOn ':quantity:jar'
-    dependsOn ':required:jar'
-    dependsOn ':residualvalue:jar'
-    dependsOn ':sensitivity:jar'
-    dependsOn ':value:jar'
-    dependsOn ':uncertainty:jar'
-    dependsOn ':edges:jar'
 }
 
 test {

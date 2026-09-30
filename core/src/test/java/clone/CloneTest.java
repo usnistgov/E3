@@ -14,7 +14,6 @@ class CloneTest {
 
     private static Bcn bcnRecord = new Bcn(
             0,
-            List.of(0),
             BcnType.COST,
             BcnSubType.DIRECT,
             "Bcn 1",
@@ -28,6 +27,7 @@ class CloneTest {
             null,
             0.05,
             100,
+            null,
             null,
             null,
             null

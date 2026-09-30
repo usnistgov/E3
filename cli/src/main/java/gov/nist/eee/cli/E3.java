@@ -58,7 +58,6 @@ public class E3 implements Runnable {
             var inputObject = mapper.readValue(inputStream, Input.class);
 
             var e3 = new gov.nist.eee.E3();
-            e3.addListener(System.out::println);
             e3.analyze(inputObject);
         } catch (IOException e) {
             throw new RuntimeException(e);
