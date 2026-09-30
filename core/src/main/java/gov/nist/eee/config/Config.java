@@ -11,7 +11,7 @@ import java.util.Map;
 
 public class Config {
     //Path.of("../config.yml");              Path.of("./app/config.yml");
-    private static final Path CONFIG_PATH = Path.of("./app/config.yml");
+    private static final Path CONFIG_PATH = Path.of("../config.yml");
     private static final Yaml YAML = new Yaml();
     private static final FileWatcher WATCHER = new FileWatcher(CONFIG_PATH);
 
