@@ -6,20 +6,17 @@ import com.github.dexecutor.core.ExecutionConfig;
 import com.github.dexecutor.core.graph.LevelOrderTraversar;
 import com.github.dexecutor.core.graph.StringTraversarAction;
 import com.github.dexecutor.core.task.Task;
-import gov.nist.eee.object.InputExtension;
 import gov.nist.eee.object.Model;
 import gov.nist.eee.object.input.Analysis;
 import gov.nist.eee.object.input.Input;
 import gov.nist.eee.object.tree.Tree;
 import gov.nist.eee.output.*;
 import gov.nist.eee.pipeline.*;
-import gov.nist.eee.plugin.PluginLoader;
 import gov.nist.eee.util.CellUtils;
 import gov.nist.eee.util.Result;
 import gov.nist.eee.util.SameThreadExecutorService;
 import gov.nist.eee.util.Util;
 import nz.sodium.*;
-import org.atteo.classindex.ClassIndex;
 import org.jetbrains.annotations.NotNull;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,42 +30,21 @@ import java.util.stream.Collectors;
 public class E3 {
     private static final Logger logger = LoggerFactory.getLogger(E3.class);
 
-    private final PluginLoader plugins;
     private final StreamSink<Input> sInput = new StreamSink<>();
     private final Cell<Map<Class<? extends IOutputMapper>, IOutputMapper>> cOutputMappers;
     private final CellSink<State> cState = new CellSink<>(State.INIT);
-    public final Cell<Map<Class<?>, InputExtension>> cInputExtensions;
     private Cell<Map<String, Object>> cOutputs;
     private final Map<Class<?>, SynchronousPipeline<?>> synchronousPipelines = new HashMap<>();
     private Cell<List<String>> cRequestedOutputs;
 
-    {
-        plugins = Transaction.run(PluginLoader::new);
-    }
-
     public E3() {
         logger.trace("Initializing E3");
 
-        // Get plugin output mappers and add default mappers
-        cOutputMappers = plugins.cOutputMappers.map(E3::addDefaultOutputMappers);
-
-        cOutputMappers.listen(System.out::println);
+        cOutputMappers = new Cell<>(OutputMapperRegistry.mappers());
 
         Transaction.runVoid(this::initializationTransaction);
 
-        cInputExtensions = plugins.cInputExtensions;
-
         cState.send(State.OUTPUT);
-    }
-
-    private static Map<Class<? extends IOutputMapper>, IOutputMapper> addDefaultOutputMappers(
-            final Map<Class<? extends IOutputMapper>, IOutputMapper> mappers
-    ) {
-        mappers.put(CoreMapper.class, new CoreMapper());
-        mappers.put(ResultOutputMapper.class, new ResultOutputMapper());
-        mappers.put(ResultListMapper.class, new ResultListMapper());
-        mappers.put(ResultNonSequenceOutputMapper.class, new ResultNonSequenceOutputMapper());
-        return mappers;
     }
 
     private static Map<String, Cell<Object>> createPipelineOutputs(
@@ -85,7 +61,7 @@ public class E3 {
     }
 
     private void initializationTransaction() {
-        Cell<Map<Class<?>, Cell<?>>> definitions = plugins.cPipelines.map(this::setup);
+        Cell<Map<Class<?>, Cell<?>>> definitions = new Cell<>(setup(PipelineRegistry.pipelines()));
 
         var pipelineOutputs = definitions.lift(cOutputMappers, E3::createPipelineOutputs);
 

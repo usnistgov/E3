@@ -17,9 +17,6 @@ dependencies {
     implementation group: 'org.apache.commons', name: 'commons-math3', version: '3.6.1'
     // https://mvnrepository.com/artifact/com.github.dexecutor/dexecutor-core
     implementation group: 'com.github.dexecutor', name: 'dexecutor-core', version: '2.1.4'
-    // https://mvnrepository.com/artifact/org.atteo.classindex/classindex
-    implementation group: 'org.atteo.classindex', name: 'classindex', version: '3.13'
-    annotationProcessor group: 'org.atteo.classindex', name: 'classindex', version: '3.13'
     // https://mvnrepository.com/artifact/org.apache.commons/commons-lang3
     implementation group: 'org.apache.commons', name: 'commons-lang3', version: '3.12.0'
 

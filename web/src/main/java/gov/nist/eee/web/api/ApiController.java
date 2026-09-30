@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.networknt.schema.ValidationMessage;
 import gov.nist.eee.E3;
+import gov.nist.eee.object.InputExtensionRegistry;
 import gov.nist.eee.object.input.Alternative;
 import gov.nist.eee.object.input.Analysis;
 import gov.nist.eee.object.input.Bcn;
@@ -50,44 +51,9 @@ public class ApiController {
 
     private final ObjectMapper mapper;
 
-    //private final JsonSchemaValidator mainValidator;
-    private HashMap<String, Tuple2<JsonSchemaValidator, JavaType>> extensions = new HashMap<>();
-
     public ApiController(ApiTokenRepository repository, ObjectMapper mapper) {
         this.mapper = mapper;
         this.repository = repository;
-
-        //this.mainValidator = new JsonSchemaValidator(mapper, e3.getValidationSchema());
-
-        /*e3.cSchemaStreams.map(m -> {
-            var result = new HashMap<String, JsonSchemaValidator>();
-            for (var entry : m.entrySet()) {
-                result.put(entry.getKey(), new JsonSchemaValidator(mapper, entry.getValue()));
-            }
-            return result;
-        }).listen(x -> extensionValidators = x);*/
-
-        /*e3.cInputExtensions.map(extensions -> {
-            var result = new HashMap<String, Tuple2<JsonSchemaValidator, JavaType>>();
-
-            for (var entry : extensions.entrySet()) {
-                var annotation = entry.getValue();
-                var clazz = entry.getKey();
-
-                var type = getExtensionType(mapper, clazz, annotation.container());
-
-                var inputStream = clazz.getResourceAsStream(annotation.schema());
-                var validator = new JsonSchemaValidator(mapper, inputStream);
-
-                result.put(annotation.key(), new Tuple2<>(validator, type));
-            }
-
-            log.debug("Extensions {}", result);
-
-            return result;
-        }).listen(result -> {
-            extensions = result;
-        });*/
     }
 
     private JavaType getExtensionType(final ObjectMapper mapper, final Class<?> type, final Class<?> containerType) {
@@ -95,6 +61,27 @@ public class ApiController {
             return mapper.getTypeFactory().constructType(type);
 
         return mapper.getTypeFactory().constructParametricType(containerType, type);
+    }
+
+    /**
+     * Builds a validator and a target type for every enabled input extension, keyed by the property name a request uses
+     * for it.
+     *
+     * @return A new map, empty when no optional feature is enabled.
+     */
+    private Map<String, Tuple2<JsonSchemaValidator, JavaType>> buildExtensionValidators() {
+        var result = new HashMap<String, Tuple2<JsonSchemaValidator, JavaType>>();
+
+        for (var spec : InputExtensionRegistry.specs().entrySet()) {
+            var type = getExtensionType(mapper, spec.getValue().type(), spec.getValue().container());
+            var validator = new JsonSchemaValidator(mapper, spec.getValue().schema().get());
+
+            result.put(spec.getKey(), new Tuple2<>(validator, type));
+        }
+
+        log.debug("Extensions {}", result);
+
+        return result;
     }
 
     private Result<JsonNode, Set<ValidationMessage>> validateMainNode(final String payload, final JsonSchemaValidator mainValidator) {
@@ -111,7 +98,10 @@ public class ApiController {
         }
     }
 
-    private Result<Map<String, JsonNode>, Set<ValidationMessage>> validateExtensions(final JsonNode node) {
+    private Result<Map<String, JsonNode>, Set<ValidationMessage>> validateExtensions(
+            final JsonNode node,
+            final Map<String, Tuple2<JsonSchemaValidator, JavaType>> extensions
+    ) {
         var type = mapper.getTypeFactory().constructMapType(HashMap.class, String.class, JsonNode.class);
 
         try {
@@ -140,7 +130,10 @@ public class ApiController {
         }
     }
 
-    private Input createInputObject(final Map<String, JsonNode> properties) {
+    private Input createInputObject(
+            final Map<String, JsonNode> properties,
+            final Map<String, Tuple2<JsonSchemaValidator, JavaType>> extensions
+    ) {
         // Construct Input Object
         var bcnType = mapper.getTypeFactory().constructCollectionLikeType(ArrayList.class, Bcn.class);
         var alternativeType = mapper.getTypeFactory().constructCollectionLikeType(ArrayList.class, Alternative.class);
@@ -271,30 +264,12 @@ public class ApiController {
 
         var mainValidator = new JsonSchemaValidator(mapper, e3.getValidationSchema());
 
-        e3.cInputExtensions.map(extensions -> {
-            var result = new HashMap<String, Tuple2<JsonSchemaValidator, JavaType>>();
-
-            for (var entry : extensions.entrySet()) {
-                var annotation = entry.getValue();
-                var clazz = entry.getKey();
-
-                var type = getExtensionType(mapper, clazz, annotation.container());
-
-                var inputStream = clazz.getResourceAsStream(annotation.schema());
-                var validator = new JsonSchemaValidator(mapper, inputStream);
-
-                result.put(annotation.key(), new Tuple2<>(validator, type));
-            }
-
-            log.debug("Extensions {}", result);
-
-            return result;
-        }).listen(result -> {
-            extensions = result;
-        });
+        var extensions = buildExtensionValidators();
 
         // Validate and create input object
-        var inputResult = validateMainNode(payload, mainValidator).flatMap(this::validateExtensions).map(this::createInputObject);
+        var inputResult = validateMainNode(payload, mainValidator)
+                .flatMap(node -> validateExtensions(node, extensions))
+                .map(properties -> createInputObject(properties, extensions));
 
         log.info("Payload validated");
 
