@@ -7,3 +7,6 @@
 */out/
 bin/
 .vscode/
+__pycache__/
+stress_samples-*/
+stress_test/
