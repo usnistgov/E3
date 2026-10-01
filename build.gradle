@@ -1,9 +1,28 @@
 plugins {
     id 'base'
+    id 'org.springframework.boot' version '4.1.1' apply false
 }
 
-group 'org.example'
-version '1.0-SNAPSHOT'
+group = 'org.example'
+version = '1.0-SNAPSHOT'
+
+ext {
+    springBootVersion = org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES.split(':').last()
+    jacksonVersion = '3.1.5'
+    networkntVersion = '3.0.6'
+    junitVersion = '5.14.0'
+    logbackVersion = '1.5.38'
+}
+
+subprojects {
+    plugins.withId('java') {
+        java {
+            toolchain {
+                languageVersion = JavaLanguageVersion.of(25)
+            }
+        }
+    }
+}
 
 allprojects {
     repositories {

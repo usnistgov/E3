@@ -1,6 +1,6 @@
 package gov.nist.eee.web.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import gov.nist.eee.config.E3Settings;
 import gov.nist.eee.validation.InputParser;
 import org.springframework.context.annotation.Bean;

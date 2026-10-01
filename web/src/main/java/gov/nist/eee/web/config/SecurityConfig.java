@@ -1,6 +1,6 @@
 package gov.nist.eee.web.config;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import gov.nist.eee.web.E3Error;
 import gov.nist.eee.web.E3ErrorType;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,7 +26,6 @@ import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
 import java.util.stream.StreamSupport;
 
 @Configuration
@@ -124,14 +123,12 @@ public class SecurityConfig {
      * @return the entry point for the whole filter chain.
      */
     private AuthenticationEntryPoint apiEntryPoint() {
-        var entryPoints = new LinkedHashMap<RequestMatcher, AuthenticationEntryPoint>();
-        entryPoints.put(API_MATCHER,
-                (request, response, exception) -> writeError(response, HttpStatus.UNAUTHORIZED,
+        return DelegatingAuthenticationEntryPoint.builder()
+                .defaultEntryPoint(new LoginUrlAuthenticationEntryPoint(oauth2AuthorizationUrl))
+                .addEntryPointFor((request, response, exception) -> writeError(response, HttpStatus.UNAUTHORIZED,
                         E3ErrorType.UNAUTHORIZED_ERROR,
-                        "Authentication is required to access this resource"));
-        var entryPoint = new DelegatingAuthenticationEntryPoint(entryPoints);
-        entryPoint.setDefaultEntryPoint(new LoginUrlAuthenticationEntryPoint(oauth2AuthorizationUrl));
-        return entryPoint;
+                        "Authentication is required to access this resource"), API_MATCHER)
+                .build();
     }
 
     /**

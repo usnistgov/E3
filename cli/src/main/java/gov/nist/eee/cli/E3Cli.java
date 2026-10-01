@@ -2,11 +2,12 @@ package gov.nist.eee.cli;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.cfg.EnumFeature;
+import tools.jackson.databind.json.JsonMapper;
 import gov.nist.eee.config.E3Settings;
 import gov.nist.eee.config.Feature;
 import gov.nist.eee.object.input.Input;
@@ -55,7 +56,7 @@ public class E3Cli implements Runnable {
                     + "sensitivity, edges.")
     private List<String> disable;
 
-    private final ObjectMapper mapper;
+    private final JsonMapper mapper;
 
     public E3Cli() {
         // Mirrors the web application's Jackson configuration in application.properties, because both must produce the
@@ -68,10 +69,15 @@ public class E3Cli implements Runnable {
         // and the response keys are those field names.
         mapper = JsonMapper.builder()
                 .configure(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS, true)
+                .configure(EnumFeature.READ_ENUMS_USING_TO_STRING, false)
+                .configure(EnumFeature.WRITE_ENUMS_USING_TO_STRING, false)
                 .configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true)
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
                 .configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false)
-                .visibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY)
+                .configure(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY, false)
+                .changeDefaultVisibility(visibility -> visibility.withVisibility(PropertyAccessor.ALL,
+                        JsonAutoDetect.Visibility.ANY))
                 .build();
     }
 
@@ -84,7 +90,7 @@ public class E3Cli implements Runnable {
 
         try {
             input = parse(settings);
-        } catch (InvalidRequestException e) {
+        } catch (InvalidRequestException | JacksonException e) {
             throw new CommandLine.ExecutionException(spec.commandLine(), e.getMessage(), e);
         }
 
@@ -92,7 +98,7 @@ public class E3Cli implements Runnable {
 
         try {
             write(results);
-        } catch (IOException e) {
+        } catch (IOException | JacksonException e) {
             logger.debug("Could not write the analysis result", e);
             throw new CommandLine.ExecutionException(spec.commandLine(), "Could not write the analysis result");
         }

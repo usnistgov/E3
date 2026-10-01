@@ -2,8 +2,8 @@ plugins {
     id 'java'
 }
 
-group 'org.example'
-version '1.0-SNAPSHOT'
+group = 'org.example'
+version = '1.0-SNAPSHOT'
 
 repositories {
     mavenCentral()
@@ -14,13 +14,17 @@ dependencies {
     implementation project(":core")
 
     testImplementation testFixtures(project(":core"))
-    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.8.1'
-    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.8.1'
+    testImplementation platform("org.junit:junit-bom:${rootProject.junitVersion}")
+    testImplementation 'org.junit.jupiter:junit-jupiter-api'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
-    // https://mvnrepository.com/artifact/com.networknt/json-schema-validator
-    implementation group: 'com.networknt', name: 'json-schema-validator', version: '1.0.86'
-    // https://mvnrepository.com/artifact/com.fasterxml.jackson.core/jackson-databind
-    implementation group: 'com.fasterxml.jackson.core', name: 'jackson-databind', version: '2.15.2'
+    implementation enforcedPlatform("tools.jackson:jackson-bom:${rootProject.jacksonVersion}")
+    implementation 'tools.jackson.core:jackson-core'
+    implementation 'tools.jackson.core:jackson-databind'
+    testImplementation 'com.fasterxml.jackson.core:jackson-annotations'
+    implementation "com.networknt:json-schema-validator:${rootProject.networkntVersion}"
+    implementation 'org.slf4j:slf4j-api:2.0.19'
 }
 
 test {

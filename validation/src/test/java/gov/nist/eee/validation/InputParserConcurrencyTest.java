@@ -2,14 +2,15 @@ package gov.nist.eee.validation;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 import gov.nist.eee.config.E3Settings;
 import gov.nist.eee.object.input.Input;
 import gov.nist.eee.util.Result;
+import gov.nist.eee.validation.error.InvalidRequestException;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -25,6 +26,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -33,17 +35,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Proves that one {@link InputParser} can serve concurrent requests, which is what lets the web API build it once at
  * startup instead of once per request.
- *
- * <p>Two things make this a real test rather than a restatement of the library's thread-safety javadoc:
- *
- * <ul>
- * <li>{@code JsonSchema} builds its validator map lazily and unsynchronized on first use, so every parser here is
- * <em>not</em> touched before the threads start. A parser warmed by a parse of its own would have hidden exactly the
- * first-use race this is looking for.</li>
- * <li>{@code Input} is a record, so equality is structural and every thread's result is compared against the first
- * thread's. Equal inputs mean the shared schema and mapper produced the same binding every time, not merely that nothing
- * threw.</li>
- * </ul>
  *
  * <p>The assertions compare against the parser's own single-threaded result rather than against hard-coded values, so this
  * test cannot fail for a reason that belongs to {@link InputParserTest}.
@@ -56,8 +47,9 @@ class InputParserConcurrencyTest {
             .configure(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS, true)
             .configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true)
             .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+            .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
             .configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false)
-            .visibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY)
+            .changeDefaultVisibility(visibility -> visibility.withVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY))
             .build();
 
     private static String sampleRequest() throws IOException {
@@ -80,8 +72,6 @@ class InputParserConcurrencyTest {
         var payload = sampleRequest();
         var parser = new InputParser(mapper, E3Settings.from(Map.of()));
 
-        // Nothing has parsed through this parser yet, so the first-use race in JsonSchema's lazy validator map falls
-        // inside the window measured below rather than before it.
         ExecutorService executor = Executors.newFixedThreadPool(THREADS);
 
         try {
@@ -138,11 +128,43 @@ class InputParserConcurrencyTest {
 
             int failures = 0;
             for (var future : futures) {
-                if (future.get(60, TimeUnit.SECONDS) instanceof Result.Failure) failures++;
+                if (future.get(60, TimeUnit.SECONDS) instanceof Result.Failure<?, ?> failure) {
+                    assertEquals("[$.analysisObject.studyPeriod: string found, integer expected]",
+                            failure.error().toString());
+                    failures++;
+                }
             }
 
             assertEquals(THREADS / 2, failures,
                     "each thread's outcome should depend only on its own request, so exactly half should fail");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void concurrentMalformedBodiesDoNotPoisonAColdParser() throws Exception {
+        var payload = sampleRequest();
+        var parser = new InputParser(mapper, E3Settings.from(Map.of("E3_ENABLE_UNCERTAINTY", "true")));
+        var executor = Executors.newFixedThreadPool(THREADS);
+        try {
+            var startTogether = new CyclicBarrier(THREADS);
+            var futures = new ArrayList<Future<Boolean>>();
+            for (int thread = 0; thread < THREADS; thread++) {
+                var malformed = thread % 2 == 0;
+                futures.add(executor.submit(() -> {
+                    startTogether.await(30, TimeUnit.SECONDS);
+                    for (int i = 0; i < PARSES_PER_THREAD; i++) {
+                        if (malformed) {
+                            assertThrows(InvalidRequestException.class, () -> parser.parse("{"));
+                        } else {
+                            assertEquals(9, valueOf(parser.parse(payload)).bcnObjects().size());
+                        }
+                    }
+                    return true;
+                }));
+            }
+            for (var future : futures) assertTrue(future.get(60, TimeUnit.SECONDS));
         } finally {
             executor.shutdownNow();
         }

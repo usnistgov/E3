@@ -1,23 +1,28 @@
 package gov.nist.eee.validation;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
-import com.networknt.schema.ValidationMessage;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SchemaRegistryConfig;
+import com.networknt.schema.SpecificationVersion;
+import com.networknt.schema.path.PathType;
 
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 public class JsonSchemaValidator {
     private final ObjectMapper objectMapper;
-    private final JsonSchema schema;
+    private final Schema schema;
 
-    private final JsonSchemaFactory schemaFactory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V201909);
+    private final SchemaRegistry schemaRegistry = SchemaRegistry.withDefaultDialect(
+            SpecificationVersion.DRAFT_2019_09,
+            builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder()
+                    .pathType(PathType.LEGACY).preloadSchema(true).build()));
 
     public JsonSchemaValidator(final ObjectMapper objectMapper, final Path schemaPath) {
         this.objectMapper = objectMapper;
@@ -29,36 +34,24 @@ public class JsonSchemaValidator {
         this.schema = getJsonSchema(schemaStream);
     }
 
-    /**
-     * Reads a schema and prepares it for concurrent use.
-     *
-     * <p>{@link JsonSchema#getValidators()} builds its validator map lazily, on first validation, with no
-     * synchronization. Two threads reaching a fresh schema at the same time would both build it, and because the field is
-     * not volatile one thread could observe a partially constructed map. {@code initializeValidators} does that work on the
-     * constructing thread instead, so a validator built once and shared is genuinely safe to use from many threads.
-     *
-     * <p>What remains shared is immutable: the compiled validators themselves, and per-call state, which the library keeps
-     * in a thread-local. Note that {@code $ref} resolution is <em>not</em> thread-safe, so a schema using {@code $ref} must
-     * still be pre-resolved before it is shared; the E3 request schemas contain none.
-     */
-    private JsonSchema getJsonSchema(InputStream schema) {
-        var jsonSchema = schemaFactory.getSchema(schema);
-        jsonSchema.initializeValidators();
-        return jsonSchema;
+    private Schema getJsonSchema(InputStream schema) {
+        return schemaRegistry.getSchema(schema);
     }
 
-    private JsonSchema getJsonSchema(Path schemaPath) {
+    private Schema getJsonSchema(Path schemaPath) {
         return getJsonSchema(this.getClass().getResourceAsStream(schemaPath.toString()));
     }
 
-    public Set<ValidationMessage> validate(JsonNode node) {
-        return schema.validate(node);
+    public Set<ValidationError> validate(JsonNode node) {
+        var errors = new LinkedHashSet<ValidationError>();
+        schema.validate(node).forEach(error -> errors.add(new ValidationError(error)));
+        return errors;
     }
 
     public <T> T validate(String json, Class<T> clazz) {
         try {
             var jsonNode = objectMapper.readTree(json);
-            var result = schema.validate(jsonNode);
+            var result = validate(jsonNode);
 
             if (!result.isEmpty())
                 throw new RuntimeException(result.toString());
@@ -71,7 +64,7 @@ public class JsonSchemaValidator {
             }
 
             return obj;
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new RuntimeException(e);
         }
     }

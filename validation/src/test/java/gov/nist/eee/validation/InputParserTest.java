@@ -2,12 +2,12 @@ package gov.nist.eee.validation;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
-import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import gov.nist.eee.config.E3Settings;
 import gov.nist.eee.object.input.Input;
 import gov.nist.eee.pipeline.uncertainty.input.DistributionType;
@@ -44,8 +44,9 @@ class InputParserTest {
                 .configure(MapperFeature.ACCEPT_CASE_INSENSITIVE_ENUMS, true)
                 .configure(DeserializationFeature.ACCEPT_SINGLE_VALUE_AS_ARRAY, true)
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                .configure(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES, false)
                 .configure(SerializationFeature.FAIL_ON_EMPTY_BEANS, false)
-                .visibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY)
+                .changeDefaultVisibility(visibility -> visibility.withVisibility(PropertyAccessor.ALL, JsonAutoDetect.Visibility.ANY))
                 .build();
 
         parser = new InputParser(mapper, E3Settings.from(Map.of()));
@@ -106,8 +107,7 @@ class InputParserTest {
         var result = parser.parse(mapper.writeValueAsString(request));
 
         var failure = assertInstanceOf(Result.Failure.class, result, "a missing studyPeriod should fail validation");
-        assertTrue(failure.error().toString().contains("studyPeriod"),
-                "the violation should name the offending property, but was: " + failure.error());
+        assertEquals("[$.analysisObject.studyPeriod: is missing but it is required]", failure.error().toString());
     }
 
     /**
@@ -117,6 +117,74 @@ class InputParserTest {
     @Test
     void throwsOnABodyThatIsNotJson() {
         assertThrows(InvalidRequestException.class, () -> parser.parse("this is not json"));
+    }
+
+    @Test
+    void retainsDefaultsForAbsentPrimitiveFields() throws IOException {
+        var request = baseRequest();
+        var bcn = (ObjectNode) request.get("bcnObjects").get(0);
+        bcn.remove("initialOccurrence");
+
+        var input = valueOf(parser.parse(mapper.writeValueAsString(request)));
+        assertEquals(0, input.bcnObjects().get(0).initialOccurrence());
+    }
+
+    @Test
+    void rejectsUnknownEnumDuringBinding() throws IOException {
+        var request = baseRequest();
+        ((ObjectNode) request.get("bcnObjects").get(0)).put("subType", "UNKNOWN_SUBTYPE");
+
+        var error = assertThrows(InvalidRequestException.class,
+                () -> parser.parse(mapper.writeValueAsString(request)));
+        assertEquals("Request body could not be mapped to an E3 input object", error.getMessage());
+        assertInstanceOf(tools.jackson.databind.exc.InvalidFormatException.class, error.getCause());
+        assertTrue(error.getCause().getMessage().contains("UNKNOWN_SUBTYPE"));
+    }
+
+    @Test
+    void rejectsNullPrimitiveBeforeBinding() throws IOException {
+        var request = baseRequest();
+        ((ObjectNode) request.get("bcnObjects").get(0)).putNull("initialOccurrence");
+
+        var failure = assertInstanceOf(Result.Failure.class, parser.parse(mapper.writeValueAsString(request)));
+        assertEquals("[$.bcnObjects[0].initialOccurrence: null found, integer expected]", failure.error().toString());
+    }
+
+    @Test
+    void preservesTypeAndArrayDiagnostics() throws IOException {
+        var request = baseRequest();
+        ((ObjectNode) request.get("analysisObject")).put("studyPeriod", "not a number");
+        var failure = assertInstanceOf(Result.Failure.class, parser.parse(mapper.writeValueAsString(request)));
+        assertEquals("[$.analysisObject.studyPeriod: string found, integer expected]", failure.error().toString());
+
+        request = baseRequest();
+        request.putArray("alternativeObjects");
+        failure = assertInstanceOf(Result.Failure.class, parser.parse(mapper.writeValueAsString(request)));
+        assertEquals("[$.alternativeObjects: there must be a minimum of 1 items in the array]", failure.error().toString());
+
+        request = baseRequest();
+        ((ObjectNode) request.get("analysisObject")).put("baseAlternative", -1);
+        failure = assertInstanceOf(Result.Failure.class, parser.parse(mapper.writeValueAsString(request)));
+        assertEquals("[$.analysisObject.baseAlternative: must have a minimum value of 0]", failure.error().toString());
+
+        request = baseRequest();
+        ((ObjectNode) request.get("alternativeObjects").get(0)).putArray("bcns").add(0).add(0);
+        failure = assertInstanceOf(Result.Failure.class, parser.parse(mapper.writeValueAsString(request)));
+        assertEquals("[$.alternativeObjects[0].bcns: the items in the array must be unique]", failure.error().toString());
+    }
+
+    @Test
+    void rejectsEmptyAndTruncatedBodiesAsParsingErrors() {
+        for (var payload : List.of("", "   ", "{", "{\"analysisObject\":")) {
+            var error = assertThrows(InvalidRequestException.class, () -> parser.parse(payload));
+            assertEquals("Request body could not be parsed as JSON", error.getMessage());
+        }
+    }
+
+    @Test
+    void reportsNonObjectJsonAsSchemaViolations() {
+        for (var payload : List.of("null", "[]", "42", "\"text\""))
+            assertInstanceOf(Result.Failure.class, parser.parse(payload));
     }
 
     /** A required property present but null is a schema violation, because the schema requires an array there. */

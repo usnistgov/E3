@@ -3,8 +3,8 @@ plugins {
     id "java-test-fixtures"
 }
 
-group 'org.example'
-version '1.0-SNAPSHOT'
+group = 'org.example'
+version = '1.0-SNAPSHOT'
 
 repositories {
     mavenCentral()
@@ -19,16 +19,17 @@ dependencies {
     implementation group: 'org.apache.commons', name: 'commons-lang3', version: '3.12.0'
 
     // https://mvnrepository.com/artifact/ch.qos.logback/logback-classic
-    testImplementation group: 'ch.qos.logback', name: 'logback-classic', version: '1.4.5'
+    testImplementation group: 'ch.qos.logback', name: 'logback-classic', version: rootProject.logbackVersion
     // https://mvnrepository.com/artifact/ch.qos.logback/logback-core
-    testImplementation group: 'ch.qos.logback', name: 'logback-core', version: '1.4.5'
+    testImplementation group: 'ch.qos.logback', name: 'logback-core', version: rootProject.logbackVersion
     testImplementation "net.jqwik:jqwik:1.7.0"
     // https://mvnrepository.com/artifact/org.hamcrest/hamcrest-all
     testImplementation group: 'org.hamcrest', name: 'hamcrest-all', version: '1.3'
-    testImplementation 'org.junit.jupiter:junit-jupiter-api:5.9.0'
-    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.9.0'
+    testImplementation platform("org.junit:junit-bom:${rootProject.junitVersion}")
+    testImplementation 'org.junit.jupiter:junit-jupiter-api'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine'
     // https://mvnrepository.com/artifact/org.junit.platform/junit-platform-launcher
-    testRuntimeOnly group: 'org.junit.platform', name: 'junit-platform-launcher', version: '1.9.0'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
     // https://mvnrepository.com/artifact/org.mockito/mockito-core
     testImplementation group: 'org.mockito', name: 'mockito-core', version: '5.24.0'
 

@@ -1,8 +1,9 @@
 package gov.nist.eee.cli;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.exc.InvalidFormatException;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import picocli.CommandLine;
@@ -20,6 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -28,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * request JSON to response JSON rather than failures of any one part.
  */
 class E3CliTest {
-    private static final ObjectMapper mapper = new ObjectMapper();
+    private static final JsonMapper mapper = JsonMapper.builder().build();
 
     private record CliResult(int exitCode, String out, String err) {
         boolean succeeded() {
@@ -66,7 +68,7 @@ class E3CliTest {
     /** The top level keys of a response, in the order they were written. */
     private static List<String> keysOf(final JsonNode node) {
         var keys = new ArrayList<String>();
-        node.fieldNames().forEachRemaining(keys::add);
+        keys.addAll(node.propertyNames());
         return keys;
     }
 
@@ -118,6 +120,74 @@ class E3CliTest {
     }
 
     @Test
+    void failsWhenTheOutputCannotBeWritten(@TempDir final Path directory) throws Exception {
+        var result = run(fixture(directory).toString(), "--output", directory.toString());
+
+        assertEquals(1, result.exitCode());
+        assertTrue(result.err().contains("Could not write the analysis result"));
+        assertFalse(result.err().contains("\tat "));
+        assertTrue(result.out().isBlank());
+    }
+
+    private enum Choice {
+        FIRST;
+
+        @Override
+        public String toString() {
+            return "display-first";
+        }
+    }
+
+    private record Binding(List<Choice> choices, int count, boolean enabled) {
+    }
+
+    private static JsonMapper cliMapper() throws Exception {
+        var field = E3Cli.class.getDeclaredField("mapper");
+        field.setAccessible(true);
+        return (JsonMapper) field.get(new E3Cli());
+    }
+
+    @Test
+    void preservesMapperBindingAndEmptyBeanBehavior() throws Exception {
+        var cliMapper = cliMapper();
+
+        var bound = cliMapper.readValue("{\"choices\":\"first\",\"numberOfAlternatives\":3}", Binding.class);
+
+        assertEquals(List.of(Choice.FIRST), bound.choices());
+        assertEquals("{}", cliMapper.writeValueAsString(new Object()));
+    }
+
+    @Test
+    void usesEnumNamesRatherThanToStringForTheWireFormat() throws Exception {
+        var cliMapper = cliMapper();
+
+        assertEquals(Choice.FIRST, cliMapper.readValue("\"first\"", Choice.class));
+        assertEquals("\"FIRST\"", cliMapper.writeValueAsString(Choice.FIRST));
+    }
+
+    @Test
+    void defaultsExplicitNullAndMissingPrimitiveValues() throws Exception {
+        var cliMapper = cliMapper();
+        var explicitNull = cliMapper.readValue("{\"count\":null,\"enabled\":null}", Binding.class);
+        var missing = cliMapper.readValue("{}", Binding.class);
+
+        assertEquals(0, explicitNull.count());
+        assertFalse(explicitNull.enabled());
+        assertEquals(0, missing.count());
+        assertFalse(missing.enabled());
+    }
+
+    @Test
+    void rejectsUnknownEnumNamesAndToStringValues() throws Exception {
+        var cliMapper = cliMapper();
+
+        assertThrows(InvalidFormatException.class,
+                () -> cliMapper.readValue("{\"choices\":\"unknown\"}", Binding.class));
+        assertThrows(InvalidFormatException.class,
+                () -> cliMapper.readValue("{\"choices\":\"display-first\"}", Binding.class));
+    }
+
+    @Test
     void failsWhenTheRequestViolatesTheSchema(@TempDir final Path directory) throws Exception {
         var request = mapper.readTree(Files.readString(fixture(directory)));
         ((ObjectNode) request.get("analysisObject")).remove("studyPeriod");
@@ -126,7 +196,7 @@ class E3CliTest {
 
         var result = run(target.toString());
 
-        assertNotEquals(0, result.exitCode(), "an invalid request should not report success");
+        assertEquals(1, result.exitCode(), "an invalid request should report an execution failure");
         assertTrue(result.err().contains("studyPeriod"),
                 "the offending property should be named, but was: " + result.err());
     }
@@ -138,7 +208,7 @@ class E3CliTest {
 
         var result = run(target.toString());
 
-        assertNotEquals(0, result.exitCode(), "an unreadable request should not report success");
+        assertEquals(1, result.exitCode(), "an unreadable request should report an execution failure");
         assertTrue(result.err().contains("could not be parsed"),
                 "the failure should say the body was unreadable, but was: " + result.err());
     }
@@ -160,7 +230,7 @@ class E3CliTest {
     void rejectsAnUnknownFeatureName(@TempDir final Path directory) throws Exception {
         var result = run(fixture(directory).toString(), "--enable", "timeTravel");
 
-        assertNotEquals(0, result.exitCode(), "an unknown feature is a usage error");
+        assertEquals(2, result.exitCode(), "an unknown feature is a usage error");
         assertTrue(result.err().contains("Unknown feature"),
                 "the error should name the problem, but was: " + result.err());
     }

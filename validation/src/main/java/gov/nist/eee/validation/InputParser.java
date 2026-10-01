@@ -1,10 +1,9 @@
 package gov.nist.eee.validation;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JavaType;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.networknt.schema.ValidationMessage;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JavaType;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import gov.nist.eee.E3;
 import gov.nist.eee.config.E3Settings;
 import gov.nist.eee.object.InputExtensionRegistry;
@@ -72,7 +71,7 @@ public class InputParser {
                        final Map<String, Tuple2<JsonSchemaValidator, JavaType>> extensions) {
         this.mapper = mapper;
         this.mainValidator = mainValidator;
-        this.extensions = extensions;
+        this.extensions = Map.copyOf(extensions);
     }
 
     private static Map<String, Tuple2<JsonSchemaValidator, JavaType>> extensions(final ObjectMapper mapper,
@@ -102,14 +101,17 @@ public class InputParser {
      * @return The bound input, or the schema violations that stopped it.
      * @throws InvalidRequestException When the body cannot be read or bound at all, as opposed to failing validation.
      */
-    public Result<Input, Set<ValidationMessage>> parse(final String payload) {
+    public Result<Input, Set<ValidationError>> parse(final String payload) {
         JsonNode node;
 
         try {
             node = mapper.readTree(payload);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new InvalidRequestException("Request body could not be parsed as JSON", e);
         }
+
+        if (node == null || node.isMissingNode())
+            throw new InvalidRequestException("Request body could not be parsed as JSON");
 
         var mainResult = mainValidator.validate(node);
         if (!mainResult.isEmpty()) return new Result.Failure<>(mainResult);
@@ -120,13 +122,13 @@ public class InputParser {
     /**
      * Applies the schema of every known extension to the request property carrying it.
      */
-    private Result<Map<String, JsonNode>, Set<ValidationMessage>> parseExtensions(final JsonNode node) {
+    private Result<Map<String, JsonNode>, Set<ValidationError>> parseExtensions(final JsonNode node) {
         Map<String, JsonNode> properties;
 
         try {
             var type = mapper.getTypeFactory().constructMapType(HashMap.class, String.class, JsonNode.class);
             properties = mapper.treeToValue(node, type);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new InvalidRequestException("Request body could not be read as an object", e);
         }
 
@@ -182,7 +184,7 @@ public class InputParser {
             }
 
             return new Input(analysis, alternatives, bcns, bound);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new InvalidRequestException("Request body could not be mapped to an E3 input object", e);
         }
     }

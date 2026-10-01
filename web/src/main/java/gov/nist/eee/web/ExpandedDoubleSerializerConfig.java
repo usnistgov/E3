@@ -1,14 +1,13 @@
 package gov.nist.eee.web;
 
-import com.fasterxml.jackson.core.JsonGenerator;
-import com.fasterxml.jackson.databind.JsonSerializer;
-import com.fasterxml.jackson.databind.Module;
-import com.fasterxml.jackson.databind.SerializerProvider;
-import com.fasterxml.jackson.databind.module.SimpleModule;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.JacksonModule;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.module.SimpleModule;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.io.IOException;
 import java.math.BigDecimal;
 
 /**
@@ -16,9 +15,9 @@ import java.math.BigDecimal;
  */
 @Configuration
 public class ExpandedDoubleSerializerConfig {
-    public static class ExpandedDoubleSerializer extends JsonSerializer<Double> {
+    public static class ExpandedDoubleSerializer extends ValueSerializer<Double> {
         @Override
-        public void serialize(Double value, JsonGenerator gen, SerializerProvider serializers) throws IOException {
+        public void serialize(Double value, JsonGenerator gen, SerializationContext serializers) {
             if(value.isNaN() || value.isInfinite())
                 gen.writeNumber(value);
             else
@@ -27,7 +26,7 @@ public class ExpandedDoubleSerializerConfig {
     }
 
     @Bean
-    public Module expandedDoubleModule() {
+    public JacksonModule expandedDoubleModule() {
         var serializer = new ExpandedDoubleSerializer();
         var module = new SimpleModule();
 

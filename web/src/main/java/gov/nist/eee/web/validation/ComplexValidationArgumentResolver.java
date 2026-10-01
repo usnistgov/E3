@@ -1,6 +1,6 @@
 package gov.nist.eee.web.validation;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import gov.nist.eee.validation.JsonSchemaValidator;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
