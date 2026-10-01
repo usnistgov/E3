@@ -1,5 +1,6 @@
 package gov.nist.eee.web;
 
+import gov.nist.eee.validation.error.InvalidRequestException;
 import gov.nist.eee.web.api.ApiController;
 import gov.nist.eee.web.exceptions.ApiTokenException;
 import org.slf4j.Logger;
@@ -39,6 +40,17 @@ public class ExceptionTranslator {
         var cause = exception.getCause();
         var message = cause == null ? exception.getMessage() : cause.getMessage();
         return error(HttpStatus.BAD_REQUEST, E3ErrorType.PARSE_ERROR, message);
+    }
+
+    /**
+     * Handles a request body that the shared parser could not interpret at all: not JSON, or not the shape the parser
+     * expects. Without this the exception would fall through to the catch-all below and be reported as a 500, telling the
+     * caller their malformed request was our fault.
+     */
+    @ExceptionHandler
+    protected ResponseEntity<E3Error> handleInvalidRequestException(InvalidRequestException exception) {
+        log.debug("Request body could not be interpreted", exception);
+        return error(HttpStatus.BAD_REQUEST, E3ErrorType.PARSE_ERROR, exception.getMessage());
     }
 
     @ExceptionHandler

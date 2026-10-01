@@ -29,8 +29,22 @@ public class JsonSchemaValidator {
         this.schema = getJsonSchema(schemaStream);
     }
 
+    /**
+     * Reads a schema and prepares it for concurrent use.
+     *
+     * <p>{@link JsonSchema#getValidators()} builds its validator map lazily, on first validation, with no
+     * synchronization. Two threads reaching a fresh schema at the same time would both build it, and because the field is
+     * not volatile one thread could observe a partially constructed map. {@code initializeValidators} does that work on the
+     * constructing thread instead, so a validator built once and shared is genuinely safe to use from many threads.
+     *
+     * <p>What remains shared is immutable: the compiled validators themselves, and per-call state, which the library keeps
+     * in a thread-local. Note that {@code $ref} resolution is <em>not</em> thread-safe, so a schema using {@code $ref} must
+     * still be pre-resolved before it is shared; the E3 request schemas contain none.
+     */
     private JsonSchema getJsonSchema(InputStream schema) {
-        return schemaFactory.getSchema(schema);
+        var jsonSchema = schemaFactory.getSchema(schema);
+        jsonSchema.initializeValidators();
+        return jsonSchema;
     }
 
     private JsonSchema getJsonSchema(Path schemaPath) {

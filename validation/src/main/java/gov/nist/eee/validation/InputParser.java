@@ -42,6 +42,10 @@ import java.util.Set;
 public class InputParser {
     private static final Logger logger = LoggerFactory.getLogger(InputParser.class);
 
+    /**
+     * A parser is immutable once constructed and its validators are safe to share across threads, so a caller serving
+     * concurrent requests — such as the web API — should build one and keep it rather than build one per request.
+     */
     private final ObjectMapper mapper;
     private final JsonSchemaValidator mainValidator;
     private final Map<String, Tuple2<JsonSchemaValidator, JavaType>> extensions;
@@ -54,7 +58,7 @@ public class InputParser {
      * @param settings  The settings deciding which optional features are available.
      */
     public InputParser(final ObjectMapper mapper, final E3Settings settings) {
-        this(mapper, new JsonSchemaValidator(mapper, new E3().getValidationSchema()), extensions(mapper, settings));
+        this(mapper, new JsonSchemaValidator(mapper, E3.validationSchema()), extensions(mapper, settings));
     }
 
     /**

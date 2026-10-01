@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-**Phases 1+2, 3 and 4 are DONE.** Phase 1+2 shipped as commit `02bc31e`, Phase 3 as `035c616`, the Gradle/Boot downgrade as `2de5bb6`. Phase 4 is complete but **uncommitted**. Phases 5–7 are unchanged in intent, with corrections noted inline.
+**Phases 1+2, 3, 4, 5 and 6 are DONE.** Phase 1+2 shipped as commit `02bc31e`, Phase 3 as `035c616`, the Gradle/Boot downgrade as `2de5bb6`. Phases 4–6 are complete but **uncommitted**. Phase 7 is unchanged in intent.
 
 Both pre-existing breakages recorded below were fixed in Phase 2b and are no longer blockers. **Neither was a regression from this refactor**, and both predated it:
 
@@ -261,7 +261,7 @@ measures from a cold JVM.
 `README.md` gained a Configuration section documenting all 8 surviving variables, so the replacement surface for
 `config.yml` is documented in the same change that removes it.
 
-### Phase 5 — Fix the CLI
+### Phase 5 — Fix the CLI (DONE)
 
 `cli/.../E3Cli.java`:
 - ~~drop `addListener`~~ — **already done in Phase 1+2**; `cli/.../E3.java:61` was deleted so `:cli:compileJava` builds. Remaining: capture `analyze()`'s return map
@@ -290,10 +290,10 @@ Verified by running both paths on the same request: CLI and web produce **byte-i
 
 Left open, deliberately:
 - `cli` and `validation` resolve **Jackson 2.15.2** (pulled in by `json-schema-validator:1.0.86`) while `web` resolves **2.21.4** from Spring Boot. Output currently matches, but the two paths are not provably running the same mapper version. Worth aligning `json-schema-validator` in its own phase.
-- `InputParser`'s public constructor does `new E3().getValidationSchema()`, building a whole default `E3` just to reach a classpath resource, and using the environment settings rather than the ones passed in. Load the resource directly.
+- ~~`InputParser`'s public constructor does `new E3().getValidationSchema()`, building a whole default `E3` just to reach a classpath resource, and using the environment settings rather than the ones passed in.~~ — **fixed in Phase 6**: it calls `E3.validationSchema()` and honours the passed settings.
 - The `ResultNonSequenceOutputMapper` warnings (`Error 0x0000: This region is unreachable in normal execution`) appear on **both** paths for this request, so they are pre-existing product behaviour, not a Phase 5 regression.
 
-### Phase 6 — Web
+### Phase 6 — Web (DONE)
 
 `ApiController`: replace the per-request validator construction with a `@Component` built once at startup from `InputExtensionRegistry` + `InputParser`. Add the warmup `ApplicationRunner`. Keep `new E3()` per request — once the watcher, classloader, and config watcher are gone, construction is a field graph with zero threads (measured in Phase 3: 100 constructions leak zero threads). **Halved by Phase 3:** the non-final mutable `extensions` field is already gone, so the `HashMap` data race on the singleton is fixed. What remains here is only the *hoisting* to a startup-built `@Component`, which needs a thread-safety argument for sharing one `JsonSchemaValidator` across requests — Phase 3 deliberately kept per-request construction rather than assume it.
 
@@ -301,6 +301,38 @@ Left open, deliberately:
 `build-docker.sh`: drop `--build-arg PLUGINS=./plugins`.
 
 This also lands the fix for the shipped-image bug where `web/plugins/` was missing `edges`, `sensitivity`, and `uncertainty` — those 7 stale jars were tracked in git and were **deleted in Phase 1+2**, along with the root `plugins/` output directory.
+
+**Phase 6 is done.** `ApiController` shed 185 lines and 13 imports: `getExtensionType`, `buildExtensionValidators`, `validateMainNode`, `validateExtensions`, `createInputObject` and the `mapper` field all went, replaced by one `parser.parse(payload)` call and a `Result.on(success, failure)`. Every claim Phase 5 made about CLI/web parity now holds through the same code path rather than by parallel implementation.
+
+| Change | Where |
+|---|---|
+| `@Bean InputParser`, built once with Spring's `ObjectMapper` | `web/config/E3RequestParserConfig.java` |
+| Warmup `ApplicationRunner`; one `new E3(settings)` built and discarded | `web/config/E3WarmupRunner.java` |
+| `InvalidRequestException` → 400 `PARSE_ERROR` | `web/ExceptionTranslator.java` |
+| `E3.getValidationSchema()` → `static E3.validationSchema()` | `core/E3.java` |
+| `initializeValidators()` at construction | `validation/JsonSchemaValidator.java` |
+| Concurrency proof for the shared parser (2 tests) | `validation/src/test/.../InputParserConcurrencyTest.java` |
+
+**The thread-safety argument Phase 3 said it lacked, established.** `InputParser` is immutable after construction and `JsonSchema` documents itself as safe for concurrent use once built, but that only covers *using* a validator. Building one was still unsynchronized: `JsonSchema`'s validator map is filled lazily on first use, so N request threads racing on a shared parser could each populate it. `JsonSchemaValidator.getJsonSchema` now calls `initializeValidators()` so that map is published on the startup thread instead. This is safe here only because all three schemas contain **zero `$ref` and zero `discriminator`** — networknt keeps `$ref` parsing state on the schema itself, which its own javadoc does not promise is safe to share; a future `$ref` would reintroduce the hazard and needs a look before it lands.
+
+`InputParserConcurrencyTest` was checked by fault injection, not just by passing. Injecting a shared mutable accumulator into `bind` — precisely the shape an unsynchronized per-call structure would have — made `oneParserBindsIdenticallyOnEveryThread` fail; both tests pass again once reverted. Neither parser is warmed before its threads start, so the first-use race stays inside the measured window rather than being hidden by an earlier parse.
+
+**Two fixes for the Phase 5 leftover this phase inherited.** `InputParser`'s constructor built an entire default `E3` just to reach a classpath resource, and ignored the `E3Settings` it was handed; it now calls `E3.validationSchema()` and honours the passed settings. The accessor became `static` for that reason, which also makes the dependency obvious to the compiler instead of invisible.
+
+**Verified by running the real thing, not only by tests.** With the container's Postgres and a temporary bcrypt token: warmup logged `E3 engine warmed up. uncertainty=true, sensitivity=true, edges=true`; a valid request returned 200 with `optional`/`required` output; 24 concurrent requests through the one shared parser all returned 200; bad token → 401 `API_TOKEN_ERROR`; missing `bcnObjects` → 400 `VALIDATION_ERROR` with `[$.bcnObjects: is missing but it is required]`; malformed extension binding → 400 (was a 500 before this phase); non-JSON body → 400 `PARSE_ERROR`. The temporary token row was deleted afterwards.
+
+**Left open, deliberately:**
+- §6 items 1–4 remain untouched: a property with no registered validator is still silently skipped with `log.warn("Propety: ...")` — now in `InputParser.java:161`, typo included. Making it a 400 still needs §6 sign-off.
+- `cli`/`validation` still resolve Jackson 2.15.2 while `web` resolves 2.21.4. Phase 6 makes this *safer* rather than fixed: the web path now shares the CLI's `InputParser` code, so only the mapper version differs.
+- **The container image cannot run the current build.** `docker build` succeeds, but the image is `eclipse-temurin:21.0.2_13-jre` while the build compiles to class file version 67 (Java 23) — `UnsupportedClassVersionError` at startup. Pre-existing, unrelated to Phase 6, and left for the phase that owns the Dockerfile.
+
+**Gate — green:**
+```
+./gradlew :core:classes :core:compileTestJava :cli:classes :cli:shadowJar :validation:classes :web:classes :web:bootJar
+./gradlew :core:test    # 97 tests, 0 failed, 2 skipped
+./gradlew :validation:test    # 10 tests, 0 failed (8 from Phase 5, 2 new)
+./gradlew :cli:test    # 9 tests, 0 failed
+```
 
 ### Phase 7 — Cleanup
 

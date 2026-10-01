@@ -13,4 +13,4 @@ jar -xf "$JAR_FILE"
 
 # Build docker image
 cd ../..
-docker build --build-arg DEPENDENCY=build/dependency --build-arg PLUGINS=./plugins -t dockreg.el.nist.gov/e3/api:java .
+docker build --build-arg DEPENDENCY=build/dependency -t dockreg.el.nist.gov/e3/api:java .

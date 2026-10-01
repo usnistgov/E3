@@ -219,7 +219,15 @@ public class E3 {
         return result;
     }
 
-    public InputStream getValidationSchema() {
+    /**
+     * The JSON schema every E3 request is validated against, shipped with core.
+     *
+     * <p>Static because it describes the request format rather than any analysis, and callers building a validator should not
+     * have to construct an {@code E3} — which means constructing all twelve pipelines — just to read a resource.
+     *
+     * @return A fresh stream over the request schema, which the caller owns and must close.
+     */
+    public static InputStream validationSchema() {
         return E3.class.getResourceAsStream("/e3-request-schema.json");
     }
 }

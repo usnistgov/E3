@@ -1,14 +1,9 @@
 FROM eclipse-temurin:21.0.2_13-jre
 
-RUN mkdir -p /app/plugins
-
 RUN groupadd spring && useradd spring -g spring
 USER spring:spring
 
 ARG DEPENDENCY=target/dependency
-ARG PLUGINS=plugins
-
-COPY ${PLUGINS} /app/plugins
 
 COPY ${DEPENDENCY}/BOOT-INF/lib /app/lib
 COPY ${DEPENDENCY}/META-INF /app/META-INF
