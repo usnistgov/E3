@@ -1,84 +1,194 @@
-# E3
+# Economic Evaluation Engine - E3
 
 ![GitHub repo size](https://img.shields.io/github/repo-size/usnistgov/E3)
 ![GitHub contributors](https://img.shields.io/github/contributors/usnistgov/E3)
 ![GitHub stars](https://img.shields.io/github/stars/usnistgov/E3?style=social)
 ![GitHub forks](https://img.shields.io/github/forks/usnistgov/E3?style=social)
 
-E3, a project at NIST, is an API that performs complex economic analysis.
+E3 is a NIST economic evaluation engine for analyzing costs, benefits, and alternative investments, including
+sensitivity and uncertainty analysis. The current implementation is a Java multi-module project with a standalone
+command-line interface and a Spring Boot REST API. The web application also provides an OAuth2-authenticated dashboard
+for managing API tokens.
 
+## Project structure
+
+| Module | Purpose |
+|---|---|
+| `core` | Economic analysis engine and configurable analysis pipelines |
+| `validation` | JSON input parsing and JSON Schema validation |
+| `cli` | Standalone command-line interface built with Picocli |
+| `web` | Spring Boot API, Thymeleaf dashboard, OAuth2 login, and PostgreSQL persistence |
+
+## Getting started
+
+### Prerequisites
+
+- JDK 25, with `JAVA_HOME` set appropriately. All modules use a Java 25 toolchain.
+- The included Gradle wrapper; a separate Gradle installation is not required.
+- Docker with Docker Compose for the container setup and Testcontainers integration tests.
+- PostgreSQL and Google OAuth2 client credentials to run the web application. Neither is needed for the CLI.
+
+Clone the repository and run commands from its root:
+
+```bash
+git clone https://github.com/usnistgov/E3.git
+cd E3
+```
+
+### Build and test
+
+```bash
+./gradlew build
+./gradlew test
+```
+
+The build runs tests. The web module's PostgreSQL integration tests use Testcontainers and require an accessible Docker
+runtime; they start their own database and do not require real OAuth credentials.
+
+To build the executable web JAR or standalone CLI JAR without running the full test suite:
+
+```bash
+./gradlew :web:bootJar
+./gradlew :cli:shadowJar
+```
+
+Artifacts are written to `web/build/libs/` and `cli/build/libs/`, respectively.
+
+### Run the CLI
+
+The CLI reads a JSON request file and writes JSON results to standard output by default. Replace `request.json` below
+with your own E3 input file; it is not a bundled example.
+
+```bash
+./gradlew :cli:run --args='--help'
+./gradlew :cli:run --args='request.json'
+./gradlew :cli:run --args='request.json required,measure --output results.json'
+```
+
+The optional second positional argument is a comma-separated list of outputs, overriding `analysis.outputObjects` in
+the request. `--output` (or `-o`) writes results to a file. Features can be enabled or disabled for an invocation,
+overriding their environment settings:
+
+```bash
+./gradlew :cli:run --args='request.json --disable edges --enable uncertainty'
+```
+
+`--enable` and `--disable` accept `uncertainty`, `sensitivity`, or `edges` and can be repeated for different features.
+Enabled analyses must still be requested in the input's output selection.
+
+After building the standalone JAR, you can run it directly:
+
+```bash
+java -jar cli/build/libs/cli-1.0.0-all.jar request.json --output results.json
+```
+
+### Run the web application locally
+
+1. Start the database supplied by Compose:
+
+   ```bash
+   docker compose up -d postgres
+   ```
+
+   Wait for PostgreSQL to accept connections. The local defaults in
+   `web/src/main/resources/application.properties` target `jdbc:postgresql://localhost:5432/testdb` and match the
+   development database in `docker-compose.yml`. These example credentials are not suitable for production.
+
+2. Configure a Google OAuth2 client and register `http://localhost:8080/login/oauth2/code/google` as an authorized
+   redirect URI. The web application loads `web/src/main/resources/oauth2.properties` and requires exactly one OAuth2
+   client registration. Supply your own credentials securely using Spring environment overrides:
+
+   - `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTID`
+   - `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTSECRET`
+
+   Do not commit credentials or bake real secrets into application JARs or container images.
+
+3. Start the application:
+
+   ```bash
+   ./gradlew :web:bootRun
+   ```
+
+   Open `http://localhost:8080/`. Visit `/dashboard`, sign in through Google, and use `/token/create` to create an API
+   token. Copy and securely store the full token when it is displayed; it is shown only once.
+
+For a different database, override `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, and
+`SPRING_DATASOURCE_PASSWORD`. Web configuration uses Spring properties in addition to the engine settings described below.
+
+### Call the analysis API
+
+Submit JSON to `POST /api/v2/analysis` using the token created in the dashboard. Set `E3_API_TOKEN` in your shell to the
+full token (`prefix.token`), then run:
+
+```bash
+curl --request POST http://localhost:8080/api/v2/analysis \
+  --header 'Content-Type: application/json' \
+  --header "Authorization: Api-Key: ${E3_API_TOKEN}" \
+  --data-binary @request.json
+```
+
+The authorization value must start with `Api-Key: `, including the colon and space. Authentication does not use a
+query-string key or a Bearer token.
+
+See [api-definition.yaml](api-definition.yaml) and the [Bruno request collection](bruno/E3) for API reference material
+and request examples.
 
 ### Run with Docker
-Ensure that docker and docker-compose are installed on your system.
 
-Run with docker-compose:
+The supplied `docker-compose.yml` runs the Java API on port 8080 and PostgreSQL. It references
+`dockreg.el.nist.gov/e3/api:java`; there is no Compose build directive, so `docker compose build` alone does not build
+the application.
 
-    $ docker-compose build
-    $ docker-compose up
+Build the image locally with the provided Gradle task:
 
-This will run the django development server at http://localhost:8000/. PostgreSQL 
-will be used as the database and RabbitMQ and a worker will be created for API
-requests.
-
-
-Note: If you are _running it for the first time_, you need to create a superuser:
-
-1. Run the following command:
-```
-docker ps
-```
-2. From the output list, find your CONTAINER ID for the IMAGE `e3_api`. Then run the following commands:
-```
-docker exec -it [CONTAINER ID] bash
-python manage.py makemigrations
-python manage.py migrate
-python manage.py createsuperuser
-```
-3. Enter your email and password when prompted.
-
-4. Go to `localhost:8000/login`, and login with your email and password.
-
-
-5. Obtain your *unique API key* (Please COPY and store somewhere safe - you will only be shown this once).
-
-6. Finally, navigate to:
-```
-http://localhost:8000/api/v1/analysis/?key=[YOUR_API_KEY]
+```bash
+./gradlew :web:dockerBuild
 ```
 
-You can now select 'media type', and paste your inputs in the 'contents' box, to send data to E3.
+Alternatively, pull the configured image if you have access to the NIST registry:
 
-## Getting Started
-Clone the repository from [Github](https://github.com/usnistgov/E3.git).
+```bash
+docker compose pull api_java
+```
 
-    $ git clone https://github.com/usnistgov/E3.git
-    $ cd e3_django
+Compose mounts `web/src/main/resources/application.properties` and `web/src/main/resources/oauth2.properties` into
+`/app`. Configure OAuth credentials as described above. Inside the API container, the database host must be `postgres`,
+not `localhost`. Add the following environment settings under the existing `api_java` service in `docker-compose.yml`
+(the OAuth variables must already be set securely in your shell):
 
+```yaml
+services:
+  api_java:
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/testdb
+      SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTID: ${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTID:?Set Google client ID}
+      SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTSECRET: ${SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_GOOGLE_CLIENTSECRET:?Set Google client secret}
+```
 
-### Run Locally
-Activate the virtualenv for your project.
+Then start the database, wait for it to accept connections, and start the application:
 
-Install project dependencies:
+```bash
+docker compose up -d postgres
+docker compose up -d api_java
+```
 
-    $ pip install -r requirements.txt
-
-Then simply apply the migrations:
-
-    $ python manage.py migrate
-
-You can now run the development server:
-
-    $ python manage.py runserver
+The application is available at `http://localhost:8080/`. For deployment, replace the development database credentials,
+supply secrets externally, and register the externally visible OAuth callback URI with Google.
 
 ## Configuration
 
-E3 is configured entirely through environment variables. There is no configuration file — an unset variable falls back to
-the default below, and a value that cannot be parsed logs a warning and also falls back to that default rather than
-failing startup. Values are read once, when the process starts.
+The analysis engine's feature and uncertainty settings are read from environment variables, without an engine
+configuration file. Unset or blank variables use the defaults below; values that cannot be parsed log a warning and
+fall back to the default. Process-wide settings are read once on first access. The CLI also supports feature overrides
+through `--enable` and `--disable`.
+
+The web application separately uses Spring configuration files and environment overrides for database, OAuth2, and
+other server settings.
 
 ### Features
 
 Disabling a feature removes its output key entirely. A request that asks for that output then receives no value for it.
+Enabling a feature makes it available; select its output in `analysis.outputObjects` to request it.
 
 | Variable | Default | Effect |
 |---|---|---|
@@ -91,9 +201,9 @@ The core analysis stages (`quantity`, `values`, `residualvalue`, `discounted`, `
 
 ### Uncertainty analysis
 
-These bound the convergence loop. `E3_UNCERTAINTY_TOLERANCE` is the convergence threshold for the total cost and benefit
-stops; the loop runs at least `MIN_ITERATIONS` times and then checks its stops every `STRIDE` iterations, giving up after
-`MAX_ITERATIONS`.
+These settings bound the convergence loop. `E3_UNCERTAINTY_TOLERANCE` is the convergence threshold for the total cost
+and benefit stops. Once the minimum iteration count is reached, convergence is checked at stride multiples, up to the
+maximum iteration count. The maximum is a cap, not a fixed sample count.
 
 | Variable | Default |
 |---|---|
@@ -102,9 +212,8 @@ stops; the loop runs at least `MIN_ITERATIONS` times and then checks its stops e
 | `E3_UNCERTAINTY_STRIDE` | `100` |
 | `E3_UNCERTAINTY_TOLERANCE` | `0.0001` |
 
-These defaults are the values that previously shipped in `config.yml`, so behaviour is unchanged for existing
-deployments. To reproduce a specific uncertainty run, pass an explicit `seed` on the uncertainty input — an absent seed
-uses an unseeded generator and will not reproduce.
+To reproduce random draws for an unchanged uncertainty analysis, pass an explicit integer `seed` on each uncertainty
+input object. An absent seed uses an unseeded generator and does not provide reproducibility.
 
 ### Running with different settings
 
@@ -114,14 +223,12 @@ Locally, set them in the shell before starting E3:
 E3_ENABLE_EDGES=false E3_UNCERTAINTY_MAX_ITERATIONS=5000 ./gradlew :web:bootRun
 ```
 
-With `docker-compose`, add them under the `api_java` service:
+With Docker Compose, add them to the existing `api_java.environment` settings:
 
 ```yaml
+services:
   api_java:
     environment:
-      - E3_ENABLE_EDGES=false
-      - E3_UNCERTAINTY_MAX_ITERATIONS=5000
+      E3_ENABLE_EDGES: "false"
+      E3_UNCERTAINTY_MAX_ITERATIONS: "5000"
 ```
-
-## Technologies used
-Python, Django, PostgreSQL, Docker

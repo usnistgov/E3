@@ -1,4 +1,4 @@
-rootProject.name = 'E3-Sodium-Modules'
+rootProject.name = 'E3'
 include 'core'
 include 'cli'
 include 'web'
