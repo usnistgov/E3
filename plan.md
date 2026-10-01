@@ -2,14 +2,14 @@
 
 ## 0. Status
 
-**Phases 1+2 and 3 are DONE.** Phase 1+2 shipped as commit `02bc31e`; Phase 3 is staged but uncommitted. Phases 4–7 are unchanged in intent, with corrections noted inline.
+**Phases 1+2 and 3 are DONE.** Phase 1+2 shipped as commit `02bc31e`, Phase 3 as `035c616`. **Phase 2b is DONE** (uncommitted as of this edit). Phases 4–7 are unchanged in intent, with corrections noted inline.
 
-Two pre-existing breakages were discovered while executing Phase 1+2. **Neither is a regression from this refactor**, and both predate it. They are recorded here because Phases 3–5 cannot be hand-verified until they are fixed:
+Both pre-existing breakages recorded below were fixed in Phase 2b and are no longer blockers. **Neither was a regression from this refactor**, and both predated it:
 
-| Blocker | Detail | Fix |
+| Blocker | Detail | Resolution |
 |---|---|---|
-| `:web:bootJar` fails | Spring Boot plugin `3.3.2` (`web/build.gradle:3`) is incompatible with the `9.8.0` wrapper — `CopyProcessingSpec.getDirMode()` was removed in Gradle 9. Introduced by `db2ab68 "Update gradle and plugins"`; the two versions have never worked together. | Bump the Spring Boot plugin (3.5.x is the first line supporting Gradle 9) or drop the wrapper to 8.x. Until then `bootRun`, the Docker image, and §7's manual regression check have **no working host app**. → Phase 2b |
-| 5 of 85 `:core:test` tests fail | Invisible until now because `:core:test` had never compiled. 2 are Mockito 4.8.1 unable to mock `java.util.function.BiFunction` on this JVM (Java 23.0.1); 3 are genuine stale test/product mismatches. | Mockito bump for 2; the other 3 need a product-behaviour call. → Phase 2b |
+| ~~`:web:bootJar` fails~~ **FIXED** | Spring Boot plugin `3.3.2` was incompatible with the `9.8.0` wrapper — `CopyProcessingSpec.getDirMode()` was removed in Gradle 9. Introduced by `db2ab68 "Update gradle and plugins"`; the two versions had never worked together. | Wrapper → `8.14.3`, Boot → `3.5.16`. **The earlier claim that "3.5.x is the first line supporting Gradle 9" was wrong** — Boot 3.5.x supports only Gradle 7.6.4+/8.4+; Gradle 9 support landed in Boot 4.x. Also had to drop `com.gradleup.shadow` `9.6.1` → `8.3.9` in `cli/build.gradle`, because shadow 9.x hard-requires Gradle 9 (`addVariantsFromConfiguration`) — that plugin, not Boot, was the real reason `db2ab68` bumped the wrapper. |
+| ~~5 of 85 `:core:test` tests fail~~ **FIXED** | Invisible until now because `:core:test` had never compiled. 2 were Mockito 4.8.1 unable to mock `java.util.function.BiFunction` on Java 23.0.1; 3 were stale test data. | Mockito → `5.24.0`. The 3 quantity failures were **stale tests, not product bugs** — see Phase 2b for the diagnosis. `:core:test` is now 94 tests, 0 failed, 2 skipped. |
 
 Also note: the whole test source set had drifted two steps behind the records and had **never been compiled** — 13 sites were repaired in Phase 1+2. Details in §4.
 
@@ -57,7 +57,7 @@ settings.gradle → include 'core', 'cli', 'web', 'validation'
 | **cli** | picocli entry point. Renamed `gov.nist.eee.cli.E3` → `E3Cli` (it currently shadows `gov.nist.eee.E3` and forces a fully-qualified call at line 60). |
 | **web** | Spring Boot: `ApiController`, security, JPA token store, Thymeleaf, Docker. |
 
-**Deleted outright** (✅ = already done in Phase 1+2, ✅✅ = done in Phase 3): `plugin/PluginLoader.java` (P3 ✅✅), `config/Config.java` (P4), `fileutils/Watcher.java`, `fileutils/FileWatcher.java` (P4), `ComputeModel.java` (dead dup of `E3.setup` — but **not** zero references: `SensitivityPipelineTest.java:3` imports it, see P7), `Subscription.java` (zero references), `State.java` (P7 — but **is** read at `E3.java:39`/`:61`, see P7), `IMappedPipeline.java` (implemented by nothing), `core/src/main/java/nz/sodium/time/**` (8 files, zero references — P7), ✅ `core/src/main/resources/logback.xml` (`root=trace` shipping onto web+cli classpath), ✅ all 13 `META-INF/services` files, ✅ the stale `cli/.../e3-request-schema.json` (2020 draft, typo `interesteRate`, has `altIds` that core's `Bcn` record no longer has), `gov/nist/eee/object/OptionalKey.java` (duplicate of `optional/OptionalKey.java`), ✅✅ `IPipeline.getInstances()` (the last `ServiceLoader` caller in the tree, itself uncalled).
+**Deleted outright** (✅ = already done in Phase 1+2, ✅✅ = done in Phase 3): `plugin/PluginLoader.java` (P3 ✅✅), `config/Config.java` (P4), `fileutils/Watcher.java`, `fileutils/FileWatcher.java` (P4), `ComputeModel.java` (dead dup of `E3.setup` — P7, and **now** zero references: its last importer `SensitivityPipelineTest.java` was deleted in Phase 2b), `Subscription.java` (zero references), `State.java` (P7 — but **is** read at `E3.java:39`/`:61`, see P7), `IMappedPipeline.java` (implemented by nothing), `core/src/main/java/nz/sodium/time/**` (8 files, zero references — P7), ✅ `core/src/main/resources/logback.xml` (`root=trace` shipping onto web+cli classpath), ✅ all 13 `META-INF/services` files, ✅ the stale `cli/.../e3-request-schema.json` (2020 draft, typo `interesteRate`, has `altIds` that core's `Bcn` record no longer has), `gov/nist/eee/object/OptionalKey.java` (duplicate of `optional/OptionalKey.java`), ✅✅ `IPipeline.getInstances()` (the last `ServiceLoader` caller in the tree, itself uncalled).
 
 **Package names do not change.** `gov.nist.eee.pipeline.<stage>.*` is preserved, so the 45 moved files and their 4 tests keep working with unmodified imports. Verified: 48 files relocated, all detected by git as renames, no package collisions.
 
@@ -122,18 +122,34 @@ Move `sensitivity-schema.json` + `uncertainty-schema.json` into `core/src/main/r
 ```
 ./gradlew :core:classes :core:compileTestJava :cli:classes :validation:classes :web:classes
 ```
-`./gradlew build` cannot pass here: `:web:bootJar` dies on the Gradle 9 incompatibility (§0) and `:core:test` has 5 pre-existing failures (§0). The original gate `./gradlew :core:test` passes, 8 test classes was never achievable.
+`./gradlew build` passes as of Phase 2b. It could not before: `:web:bootJar` died on the Gradle 9 incompatibility and `:core:test` had 5 pre-existing failures (§0). The original gate `./gradlew :core:test` passes; 8 test classes was never achievable.
 
-### Phase 2b — Unblock the web build and the test suite (NEW, not in original plan)
+### Phase 2b — Unblock the web build and the test suite (DONE)
 
-Do this **before Phase 3**. Until it lands there is no host app, so §7's hand-run comparison is impossible and Phases 3–5 would ship unverified.
+Landed after Phase 3 rather than before it, at the user's direction. Its premise was wrong and is corrected below.
 
-1. Bump `org.springframework.boot` (and `io.spring.dependency-management`) in `web/build.gradle:3-4` to the first line that supports Gradle 9, and realign the `spring-boot-starter-*` versions. Alternative: drop the wrapper to Gradle 8.x, which reverses `db2ab68`.
-2. `mockito-core` + `mockito-inline` `4.8.1` → `5.x` in `core/build.gradle`, for `UtilTest$CombineMap.callsFunction` and `QuantityPipelineTest$MapWithVarRate.percentDeltaCallsCompound` (cannot mock `java.util.function.BiFunction` on Java 23).
-3. Adjudicate the three genuine mismatches — these are product-behaviour calls, and §5 makes guessing expensive:
-   - `QuantityPipelineTest$CompleteTest.singleVarValue` — expects 26 doubles, pipeline emits 25; the first 25 match exactly.
-   - `QuantityPipelineTest$CompleteTest.multipleVarValue` — the author's own explicit `fail()` at `QuantityPipelineTest.java:478`.
-   - `SensitivityPipelineTest.test` — sodium `StreamSink` throws `send() called more than once per transaction`.
+1. **Wrapper `9.8.0` → `8.14.3`, Boot `3.3.2` → `3.5.16`.** The original note claimed 3.5.x was the first line supporting Gradle 9 — **false**. Boot 3.5.x supports Gradle 7.6.4+/8.4+ only; Gradle 9 support arrived in Boot 4.x, which would have meant a Framework 7 / Security 7 / Tomcat 11 migration. Going to 8.14.3 keeps Spring Framework 6.2 and `thymeleaf-extras-springsecurity6` valid.
+2. **`cli/build.gradle`: `com.gradleup.shadow` `9.6.1` → `8.3.9` — a forced consequence, not a preference.** Shadow 9.x requires Gradle 9 (`AdhocComponentWithVariants.addVariantsFromConfiguration`); on 8.14.3 it fails at configuration time. 8.3.9 is the last 8.x line and supports Gradle 8.3+. The `cli` module uses no shadow task customisation, so this was a zero-risk change. **This means `db2ab68`'s Gradle 9 bump was driven by Shadow, not by Boot** — the reverse is not true.
+3. **`io.spring.dependency-management` 1.1.6 deleted, replaced by native BOM support** — `implementation platform('org.springframework.boot:spring-boot-dependencies:3.5.16')` in `web/build.gradle`. The Boot plugin does *not* import the BOM on its own; without this the starters resolve to an empty version. Native `platform()` is preferred over the third-party plugin because it also works on Gradle 9, which eases any later Boot 4 move.
+4. **Dropped the hardcoded `2.15.2` pins** on the 7 `com.fasterxml.jackson.*` artifacts and the `5.8.1` JUnit pins, so Boot's BOM governs them. Jackson now resolves to `2.21.4` — note that `json-schema-validator:1.0.86` is compiled against `2.15.2` and was verified to still work at that gap (exercised `JsonSchemaFactory` + `validate` on the real web runtime classpath: valid → 0 messages, invalid → 1). Left alone deliberately: `postgresql`, `commons-lang3`, `json-schema-validator`, `annotations`.
+5. **`mockito-core` `4.8.1` → `5.24.0`; `mockito-inline` deleted** (the inline maker is the default from 5.0). The real cause was not a Mockito limitation but the bundled ByteBuddy ~1.12, which cannot read Java 23 class files. Added `-XX:+EnableDynamicAgentLoading` to `test { jvmArgs }` for the JDK 21+ self-attach warning.
+
+**The three "product mismatches" were all stale tests, not product bugs.** All three were off-by-one/left-over artifacts, and none justified a product-behaviour call:
+
+- `singleVarValue` — the expected literal had **25** elements; the pipeline emits **26**. `getValues` (`QuantityPipeline.java:237-240`) loops `i < studyPeriod + 1` and `inflateVarValue` (`QuantityPipeline.java:210`) is called with `s + 1`, so `studyPeriod = 25` → 26 slots. The 25 values were otherwise an exact match, including the correct growth series and the 15 trailing zeros. Fix: one appended `0.0`. (Note the inverse of what §0 originally recorded — expected was short, not long.)
+- `multipleVarValue` — the author's bare `fail()` at line 478 was a `Result.Failure`, not an assertion mismatch: `inflateVarValue(value, 26)` receives 25 var values and rejects anything that is neither length 1 nor length 26 with `E7104_PARTIALLY_DEFINED_VAR_VALUE`. Fix: 26 var values (`0.0`, 1.0×10, `0.0`×15) plus the same appended `0.0` in its expected literal.
+  These two tests now validate each other, which is what the doc comments always intended: a single `1.0` var value and the explicit `[0.0, 1.0×10, 0.0×15]` list must produce identical output.
+- `SensitivityPipelineTest.java` — **deleted** (163 lines). Not a test: 0 assertions, large commented-out bodies, and six `Transaction.runVoid` sends inside one outer transaction, which `StreamSink` forbids. Deleting it also removes the last `ComputeModel` import, unblocking Phase 7's class deletion with no rewrite needed.
+
+**Gate now:**
+
+```bash
+./gradlew :web:bootJar                          # BUILD SUCCESSFUL — 71 MB fat jar, Boot 3.5.16, Tomcat 10.1.55
+./gradlew :core:test                             # 94 tests, 0 failed, 2 skipped
+./gradlew :core:classes :core:compileTestJava :cli:classes :cli:shadowJar :validation:classes :web:classes
+```
+
+The host app is back: `:web:bootRun` reaches `Started E3Application in 3.185 seconds` on Spring Boot 3.5.16 / Spring 6.2.19 against the compose Postgres, and `/api/v2/analysis` returns proper typed `API_TOKEN_ERROR` 401s for both a bad header format and an unknown prefix. **The authenticated analysis round-trip was left to the user** — it needs a real row in the `api_token` table.
 
 ### Phase 3 — Replace discovery (DONE)
 
@@ -182,7 +198,7 @@ Five deviations from the phase as written above, all deliberate:
 
 Rewrite the `Config.cConfigs` reads at `UncertaintyPipeline.java:45-53` to read from `E3Settings` instead. Delete `Config.java`, `Watcher.java`, `FileWatcher.java`, `config.yml` (root + `web/src/main/resources`), and `docker-compose.yml`'s implicit reliance on it. Then drop `snakeyaml` from `core/build.gradle` — the last consumer. `Watcher`/`FileWatcher` are already unreferenced apart from `Config`, so the deletion is now mechanical.
 
-`Watcher`/`FileWatcher` deletion also removes the `StreamSink` multiple-send-per-transaction landmine at `Watcher.java:51` — `key.pollEvents().forEach(sWatchEvent::send)` pushes N watch events inside one transaction, which sodium's `StreamSink` rejects. This is the *same* constraint that makes `SensitivityPipelineTest.test` fail (see Phase 2b), so the two are worth looking at together.
+`Watcher`/`FileWatcher` deletion also removes the `StreamSink` multiple-send-per-transaction landmine at `Watcher.java:51` — `key.pollEvents().forEach(sWatchEvent::send)` pushes N watch events inside one transaction, which sodium's `StreamSink` rejects. This is the *same* constraint that made `SensitivityPipelineTest.test` fail; that test is now deleted (Phase 2b), so `Watcher.java:51` is the last known instance of this bug in the tree.
 
 **One discrepancy to settle here:** the in-code defaults at `UncertaintyPipeline.java:49-51` are `minIterations=1000, stride=500, tolerance=0.001`, but `config.yml` (and therefore the shipped behaviour) uses `500 / 100 / 0.0001`, which is what §3's table and `E3Settings` now bake in. `config.yml` always existed, so its values won in practice; the code defaults were unreachable. `E3Settings` matches `config.yml`, not the old code.
 
@@ -211,7 +227,7 @@ Delete root `build/` fossil. (`plugins/`, the ten module dirs, and `web/plugins/
 Dead-code sweep — re-verified against the merged tree, with two corrections:
 - `nz/sodium/time` (8 files) — confirmed zero references outside the package itself. The other 25 files under `nz/sodium/` are the live FRP engine and stay.
 - `Subscription`, `IMappedPipeline` — confirmed zero references.
-- `ComputeModel` — **still imported** by `SensitivityPipelineTest.java:3`. Deleting it breaks that test's compile, so the test must be rewritten or deleted in the same commit. (It currently fails anyway — see Phase 2b.)
+- `ComputeModel` — **import cleared** in Phase 2b: `SensitivityPipelineTest.java` was deleted, so nothing imports it any more. Deleting the class in Phase 7 is now mechanical.
 - `State` — **not** "written, never read" as previously claimed: `E3.java:39` initialises `cState` with `State.INIT` and `E3.java:61` sends `State.OUTPUT`. Only the *decision* use is dead — the gate that would read it is commented out at `E3.java:100`. Delete the field, both sends, and the commented line together.
 - `Formula.annulaizedROI` (`edges/.../Formula.java:4`) — misspelled and uncalled; live path is `EdgesPipeline.annualizedROI:194`
 - `SensitivityPipeline.createAccumulator` (`:158-164`, no callers)
@@ -246,16 +262,17 @@ These are improvements, not refactor necessities. Each is a one-line-ish change;
 
 Regression checking is **manual** — there is no end-to-end test anywhere in the repo, and `E3Test.java:14-21` is fully commented out. Treat every phase as requiring a hand-run comparison against a known-good client request.
 
-> **The manual check is currently impossible.** `:web:bootJar` does not build (Spring Boot 3.3.2 × Gradle 9.8.0), so there is no running instance to compare against. Phase 2b exists to fix this; until it does, Phases 3–5 would be unverifiable. Note also that `:core:test` had never compiled before Phase 1+2 — the "85 tests" are not a regression baseline, they are a first run.
+> **A host app now exists (Phase 2b).** `:web:bootJar` builds and `:web:bootRun` starts against the compose Postgres, so §7's hand-run comparison is possible again — it just needs a valid `api_token` row. Note also that `:core:test` had never compiled before Phase 1+2 — the original "85 tests" were not a regression baseline, they were a first run.
 
 | Risk | Evidence | Mitigation |
 |---|---|---|
-| **No working host app for the manual regression check** | `:web:bootJar` → `CopyProcessingSpec.getDirMode()`, Spring Boot 3.3.2 vs wrapper 9.8.0 | Phase 2b. Do it before Phase 3 |
-| **The 5 failing tests get misread as refactor regressions** | They predate the refactor and were hidden because `:core:test` never compiled | Recorded in §0; adjudicated in Phase 2b. 80/85 is the current pass state |
+| ~~**No working host app for the manual regression check**~~ | `:web:bootJar` → `CopyProcessingSpec.getDirMode()` | **Resolved in Phase 2b** — `bootJar` builds, `bootRun` serves |
+| ~~**The 5 failing tests get misread as refactor regressions**~~ | They predated the refactor and were hidden because `:core:test` never compiled | **Resolved in Phase 2b** — all 5 fixed as stale tests + Mockito bump. 94 tests, 0 failed, 2 skipped |
+| Boot 4 / Gradle 9 deferred, not abandoned | Boot 3.5.x cannot run on Gradle 9 (see Phase 2b), and shadow 9.x cannot run on Gradle 8.14 | Both are pinned back one line. Revisit together, not piecemeal — Boot 4 means Framework 7 / Security 7 / Tomcat 11 |
 | Output silently changes during the merge | No end-to-end test exists; manual verification only | Change one phase at a time; re-run a known-good request after Phases 3, 4, and 6 (Phase 2's check is moot — it has no pipeline loading yet). **Partly mitigated in Phase 3** — `PipelineRegistryTest.e3AnalyzesThroughTheRegistry` is now the first real `E3` end-to-end test, but it is a structural check, not a golden-output comparison, so it catches broken wiring and not a changed number |
 | Uncertainty not reproducible when checking by hand | `UncertaintyPipeline.java:182`/`:185` reseed per draw from a seeded root | `JDKRandomGenerator(seed)` at `:222` is deterministic — always pass an explicit `seed` when comparing. Do not bump commons-math3 |
 | Name collision on merge | `gov.nist.eee.object.OptionalKey` vs `gov.nist.eee.pipeline.optional.OptionalKey`; `gov.nist.eee.error.ErrorCode` vs `quantity/ErrorCode` | **Resolved** — both survived the Phase 1+2 merge in separate packages with no conflict. Delete only the `OptionalKey` dup. `util.Result` vs `validation.Result` are already coexisting |
 | `Model` merge throws on path conflict | `Tree.combine` → `IllegalStateException("Cannot add a leave to an already existing node")`, reached via `E3.java:151-158` | Merge order for `inputDependencies` is preserved byte-identically |
 | Stale plugin jars shadow the new registry | `PluginLoader` scans `web/plugins/`, which was **tracked in git** and held 7 jars missing `edges`/`sensitivity`/`uncertainty` | **Resolved** — deleted in Phase 1+2, along with the root `plugins/` output dir |
-| `ComputeModel` deletion breaks a test build | `SensitivityPipelineTest.java:3` imports it | Delete/rewrite the test in the same Phase 7 commit |
+| ~~`ComputeModel` deletion breaks a test build~~ | `SensitivityPipelineTest.java:3` imported it | **Resolved in Phase 2b** — that file was deleted; `ComputeModel` now has zero importers |
 | Committed secrets in scope | `web/src/main/resources/oauth2.properties:2` has a live Google client **secret**; `application.properties:20-22` hardcodes Postgres creds with `ddl-auto=update` and TRACE SQL logging on | Out of scope for this refactor, but flagging — this secret should be rotated regardless |
