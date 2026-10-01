@@ -2,7 +2,7 @@
 
 ## 0. Status
 
-**Phases 1+2 and 3 are DONE.** Phase 1+2 shipped as commit `02bc31e`, Phase 3 as `035c616`. **Phase 2b is DONE** (uncommitted as of this edit). Phases 4–7 are unchanged in intent, with corrections noted inline.
+**Phases 1+2, 3 and 4 are DONE.** Phase 1+2 shipped as commit `02bc31e`, Phase 3 as `035c616`, the Gradle/Boot downgrade as `2de5bb6`. Phase 4 is complete but **uncommitted**. Phases 5–7 are unchanged in intent, with corrections noted inline.
 
 Both pre-existing breakages recorded below were fixed in Phase 2b and are no longer blockers. **Neither was a regression from this refactor**, and both predated it:
 
@@ -25,7 +25,7 @@ Also note: the whole test source set had drifted two steps behind the records an
 | Pipeline discovery | `PluginLoader.java:129` (shared helper, `ServiceLoader.load(clazz, loader)`) | `ServiceLoader.load(IPipeline.class, loader)` |
 | Mapper discovery | `PluginLoader.java:129` (same helper) | `ServiceLoader.load(IOutputMapper.class, loader)` |
 | Extension discovery | `PluginLoader.java:93` | `ClassIndex.getAnnotated(InputExtension.class, loader)` |
-| Config path | `Config.java:14` | hardcoded `Path.of("../config.yml")` + `FileWatcher` + snakeyaml |
+| Config path | `Config.java:14` — **now deleted in Phase 4** | hardcoded `Path.of("../config.yml")` + `FileWatcher` + snakeyaml, replaced by `E3Settings` |
 | Ordering | `E3.java:174-182` | `@Pipeline(dependencies=…)` → Dexecutor DAG, `SameThreadExecutorService` |
 | Wiring | `E3.java:122-170` | anonymous `Task` invoking `IWithAssignableInputs` / `IWithDependency` / `IWithInput`, then `define()` or stash in `synchronousPipelines` |
 
@@ -57,7 +57,7 @@ settings.gradle → include 'core', 'cli', 'web', 'validation'
 | **cli** | picocli entry point. Renamed `gov.nist.eee.cli.E3` → `E3Cli` (it currently shadows `gov.nist.eee.E3` and forces a fully-qualified call at line 60). |
 | **web** | Spring Boot: `ApiController`, security, JPA token store, Thymeleaf, Docker. |
 
-**Deleted outright** (✅ = already done in Phase 1+2, ✅✅ = done in Phase 3): `plugin/PluginLoader.java` (P3 ✅✅), `config/Config.java` (P4), `fileutils/Watcher.java`, `fileutils/FileWatcher.java` (P4), `ComputeModel.java` (dead dup of `E3.setup` — P7, and **now** zero references: its last importer `SensitivityPipelineTest.java` was deleted in Phase 2b), `Subscription.java` (zero references), `State.java` (P7 — but **is** read at `E3.java:39`/`:61`, see P7), `IMappedPipeline.java` (implemented by nothing), `core/src/main/java/nz/sodium/time/**` (8 files, zero references — P7), ✅ `core/src/main/resources/logback.xml` (`root=trace` shipping onto web+cli classpath), ✅ all 13 `META-INF/services` files, ✅ the stale `cli/.../e3-request-schema.json` (2020 draft, typo `interesteRate`, has `altIds` that core's `Bcn` record no longer has), `gov/nist/eee/object/OptionalKey.java` (duplicate of `optional/OptionalKey.java`), ✅✅ `IPipeline.getInstances()` (the last `ServiceLoader` caller in the tree, itself uncalled).
+**Deleted outright** (✅ = already done in Phase 1+2, ✅✅ = Phase 3, ✅✅✅ = Phase 4): `plugin/PluginLoader.java` (P3 ✅✅), ✅✅✅ `config/Config.java`, ✅✅✅ `fileutils/Watcher.java`, ✅✅✅ `fileutils/FileWatcher.java`, `ComputeModel.java` (dead dup of `E3.setup` — P7, and **now** zero references: its last importer `SensitivityPipelineTest.java` was deleted in Phase 2b), `Subscription.java` (zero references), `State.java` (P7 — but **is** read at `E3.java:39`/`:61`, see P7), `IMappedPipeline.java` (implemented by nothing), `core/src/main/java/nz/sodium/time/**` (8 files, zero references — P7), ✅ `core/src/main/resources/logback.xml` (`root=trace` shipping onto web+cli classpath), ✅ all 13 `META-INF/services` files, ✅ the stale `cli/.../e3-request-schema.json` (2020 draft, typo `interesteRate`, has `altIds` that core's `Bcn` record no longer has), ✅✅✅ root `config.yml` + `web/src/main/resources/config.yml`, `gov/nist/eee/object/OptionalKey.java` (duplicate of `optional/OptionalKey.java`), ✅✅ `IPipeline.getInstances()` (the last `ServiceLoader` caller in the tree, itself uncalled).
 
 **Package names do not change.** `gov.nist.eee.pipeline.<stage>.*` is preserved, so the 45 moved files and their 4 tests keep working with unmodified imports. Verified: 48 files relocated, all detected by git as renames, no package collisions.
 
@@ -76,7 +76,9 @@ Read **once** into a `final` holder; defaults baked in. `System.getenv()` as the
 | `E3_UNCERTAINTY_MIN_ITERATIONS` | `500` | replaces `uncertainty.minIterations` |
 | `E3_UNCERTAINTY_STRIDE` | `100` | replaces `uncertainty.stride` |
 | `E3_UNCERTAINTY_TOLERANCE` | `0.0001` | replaces `uncertainty.tolerance` |
-| `E3_SENSITIVITY_MAX_ITERATIONS` | `10000` | replaces `sensitivity.maxIterations` |
+
+This table is **live** as of Phase 4. `E3_SENSITIVITY_MAX_ITERATIONS` was removed from it — see Phase 4's third correction; it
+replaced a `config.yml` key that had no reader.
 
 Flag effects are **threefold**, all required for consistency:
 
@@ -101,7 +103,7 @@ Executed as **one commit**. Merging them was deliberate: once `settings.gradle` 
 `settings.gradle` → 4 modules. Root `build.gradle` collapsed to an aggregator (`id 'base'`). Three things *had* to go or configuration fails outright: the `application` plugin + block (`mainClass = 'gov.nist.eee.Main'` names a class that does not exist, and root `src/` is empty), the `dependencies {}` and `test {}` blocks (neither configuration exists without `java`), and `org.gradlex.extra-java-module-info` — its `automaticModule("sodium-1.2.0.jar", "nz.sodium")` is dead config, because sodium is vendored as 25 source files at `core/src/main/java/nz/sodium/`, not a jar. `allprojects { repositories; printAllDependencies }` kept.
 
 `core/build.gradle`:
-- **keep** `snakeyaml`, `classindex` + its `annotationProcessor` — *not* dropped here. The original plan said to drop both in Phase 1; that cannot compile. `Config.java:5` imports snakeyaml (deleted Phase 4); `E3.java:22` and `plugin/PluginLoader.java:11` import `ClassIndex`, and `@IndexAnnotated` sits on `object/InputExtension.java:3` and `pipeline/Pipeline.java:8` (both Phase 3). **snakeyaml drops in Phase 4, classindex in Phase 3.**
+- `snakeyaml`, `classindex` + its `annotationProcessor` — *not* dropped here. The original plan said to drop both in Phase 1; that cannot compile. `Config.java:5` imports snakeyaml (deleted Phase 4); `E3.java:22` and `plugin/PluginLoader.java:11` import `ClassIndex`, and `@IndexAnnotated` sits on `object/InputExtension.java:3` and `pipeline/Pipeline.java:8` (both Phase 3). **snakeyaml dropped in Phase 4 ✅, classindex in Phase 3 ✅.**
 - keep `dexecutor`, `commons-math3` (`RiddersSolver`), `commons-lang3` (`Util.java:13`), `jetbrains annotations`. `slf4j-api` is **not** lost when the two above eventually go: it arrives transitively from `dexecutor-core` at compile scope.
 - `-parameters` promoted `compileTestJava` → `compileJava`. The original rationale was wrong — javac emits `MethodParameters` for record canonical constructors unconditionally (verified: `Bcn.class`/`Input.class` have the attribute, plain class `E3.class` does not, same `compileJava` run with no `-parameters`), and `Clone.clone` is bounded `<T extends Record>` so it only ever reads record constructors. Kept as harmless future-proofing, not as a fix.
 
@@ -178,29 +180,86 @@ Five deviations from the phase as written above, all deliberate:
 4. **The dangling-dependency assertion covers `inputDependencies` as well as `dependencies`.** The original only named `dependencies`, but a dangling input dependency hits `modelCache.get(dependency)` at `E3.java:147` → `null` → `CellUtils.sequence([null])`, an NPE rather than a clean failure. No flag combination can actually dangle: `E3_ENABLE_EDGES` gates `EdgesPipeline` *and* `EdgesBaselinePipeline` together, and sensitivity/uncertainty depend only on the always-on core chain.
 5. **`PipelineRegistry.pipelines()` returns fresh instances per call, never a shared list.** `ApiController.java:270` constructs an `E3` per request and pipelines hold mutable cell state wired by `setup()`; sharing them would cross-contaminate concurrent requests. This is asserted by `PipelineRegistryTest.everyCallReturnsFreshInstances`.
 
-**New verification, since the host app is still unbuildable.** `core/src/test/java/gov/nist/eee/pipeline/PipelineRegistryTest.java` (11 tests) is the first end-to-end `E3` test in the repo — `E3Test.java:14-21` is still fully commented out. It covers the registry contents and order, per-call freshness, feature filtering, mapper resolution, extension gating, `E3Settings` fallbacks, a real `E3.analyze()` returning all 10 requested output keys, and a thread-leak assertion. The suite is now **96 tests, 5 failed, 2 skipped** — the same 5 as §0, no drift.
+**New verification, since the host app is still unbuildable.** `core/src/test/java/gov/nist/eee/pipeline/PipelineRegistryTest.java` (11 tests) is the first end-to-end `E3` test in the repo — `E3Test.java:14-21` is still fully commented out. It covers the registry contents and order, per-call freshness, feature filtering, mapper resolution, extension gating, `E3Settings` fallbacks, a real `E3.analyze()` returning all 10 requested output keys, and a thread-leak assertion. *(Count corrected in Phase 4: this line originally said "96 tests, 5 failed, 2 skipped". The real figures after Phase 3 were **94 tests, 0 failed, 2 skipped** — Phase 2b had already fixed the five failures §0 refers to, and this test class's 11 tests were already included in the 94. Phase 4 added 3, giving 97.)*
 
 **What the thread-leak test proves.** `plan.md` §1 line 38 claimed 2 threads per request. That is now measurably zero: constructing 100 `E3` instances leaves the live-thread count unchanged (10 → 10, all JVM infrastructure). The one remaining watch thread in core is `Config`'s static `FileWatcher` — one per JVM, not per request, and it dies with Phase 4.
 
-**Left behind on purpose:** `Watcher.java` is now unreferenced (`FileWatcher extends Watcher` is the only remaining edge, reached only from `Config`), and `config.yml:1-2`'s `core.pluginDirectory` key is now unread. Both are Phase 4 deletions; leaving them keeps this phase revertable.
+**Left behind, now deleted:** `Watcher.java` was unreferenced at the end of Phase 3 (`FileWatcher extends Watcher` was the only remaining edge, reached only from `Config`), as was `config.yml:1-2`'s `core.pluginDirectory` key. **Phase 4 deleted all four** (`Config`, `Watcher`, `FileWatcher`, both `config.yml`s).
 
 **Not done, deliberately:** §6 items 1, 2, 3 and 4. With a feature disabled its key is simply absent from the registry, so a request naming it still falls through to the existing silent `log.warn("Propety: ... ignoring")` at `ApiController.java:180`. Behaviour is unchanged from today; the 400 needs §6 sign-off.
 
 **Gate — both green at the time of writing:**
 ```
 ./gradlew :core:classes :core:compileTestJava :cli:classes :validation:classes :web:classes
-./gradlew :core:test    # 96 tests, 5 failed, 2 skipped (the §0 five)
+./gradlew :core:test    # 94 tests, 0 failed, 2 skipped (PipelineRegistryTest's 11 included; the count this phase misreported as 96/5-failed)
 ```
 
-### Phase 4 — Config to env
+### Phase 4 — Config to env (DONE)
 
-**Reshaped by Phase 3:** `config/E3Settings.java` and `config/Feature.java` already exist, so this phase is only:
+`config/E3Settings.java` and `config/Feature.java` already existed from Phase 3, so this phase was only the teardown.
 
-Rewrite the `Config.cConfigs` reads at `UncertaintyPipeline.java:45-53` to read from `E3Settings` instead. Delete `Config.java`, `Watcher.java`, `FileWatcher.java`, `config.yml` (root + `web/src/main/resources`), and `docker-compose.yml`'s implicit reliance on it. Then drop `snakeyaml` from `core/build.gradle` — the last consumer. `Watcher`/`FileWatcher` are already unreferenced apart from `Config`, so the deletion is now mechanical.
+**`UncertaintyPipeline.java`** — the sole reader of `Config` in the entire tree. `:45-53`'s
+`Cell<UncertaintyConfig> cConfig = Config.cConfigs.map(…)` became `private final UncertaintyConfig cConfig =
+UncertaintyConfig.from(E3Settings.getInstance())`, and `:83`'s `var config = cConfig.sample()` was deleted, leaving 6 call
+sites (`:106-109` tolerance, `:121`/`:124`/`:125` max/min/stride) reading `cConfig.…` instead of `config.…`. The
+`Cell` wrapper went with it: settings are read once and immutable, so there was nothing left for a stream to carry.
+`UncertaintyConfig` gained a `from(E3Settings)` factory rather than being deleted — the loop's iteration bounds are a
+pipeline-local value, and this kept `run()`'s body otherwise byte-identical.
 
-`Watcher`/`FileWatcher` deletion also removes the `StreamSink` multiple-send-per-transaction landmine at `Watcher.java:51` — `key.pollEvents().forEach(sWatchEvent::send)` pushes N watch events inside one transaction, which sodium's `StreamSink` rejects. This is the *same* constraint that made `SensitivityPipelineTest.test` fail; that test is now deleted (Phase 2b), so `Watcher.java:51` is the last known instance of this bug in the tree.
+**Deleted:** `config/Config.java`, `fileutils/Watcher.java`, `fileutils/FileWatcher.java` (the whole `fileutils` package,
+which held nothing else), root `config.yml`, and `web/src/main/resources/config.yml`. `snakeyaml` then dropped from
+`core/build.gradle` — verified absent from `:core`'s `runtimeClasspath`.
 
-**One discrepancy to settle here:** the in-code defaults at `UncertaintyPipeline.java:49-51` are `minIterations=1000, stride=500, tolerance=0.001`, but `config.yml` (and therefore the shipped behaviour) uses `500 / 100 / 0.0001`, which is what §3's table and `E3Settings` now bake in. `config.yml` always existed, so its values won in practice; the code defaults were unreachable. `E3Settings` matches `config.yml`, not the old code.
+#### Three corrections to this phase as originally written
+
+1. **`docker-compose.yml` needed no change at all.** The original text said to delete "docker-compose.yml's implicit
+   reliance on it". There is no such reliance: the file mounts only `application.properties` and `oauth2.properties` as
+   `configs:` (`docker-compose.yml:10-14`, `:28-32`), and never mentions config. No env block was added either, because
+   the defaults now baked into `E3Settings` are identical to the `config.yml` values the container effectively used, so
+   container behaviour is unchanged with no configuration at all.
+2. **`E3_SENSITIVITY_MAX_ITERATIONS` was deleted as a phantom.** `E3Settings` carried the field and plan.md §3 documented it
+   as replacing `sensitivity.maxIterations`, but that `config.yml` key **had no reader** — grepping `maxIterations` hit only
+   `config.yml` and `UncertaintyPipeline` — and `SensitivityPipeline` has no iteration cap of any kind. It was a setting
+   that did nothing. Field and §3 row both removed rather than documented as a contract.
+3. **The container was almost certainly never reading `config.yml` at all.** `Config.java:14`'s hardcoded
+   `Path.of("../config.yml")` resolves against the process working directory, and the Dockerfile sets no `WORKDIR`, so CWD
+   is `/` and the path is `/config.yml` — while `web/src/main/resources/config.yml` is packaged into `BOOT-INF/classes` and
+   `COPY`d to `/app/config.yml` (`Dockerfile:15`). `FileWatcher.java:14-15` throws `IllegalArgumentException` when the file
+   is not a regular file, and that is inside `Config`'s **static** initializer, so it would surface as
+   `ExceptionInInitializerError` the moment `PipelineRegistry` constructs `UncertaintyPipeline` — i.e. on every request.
+   Locally it worked, because `./gradlew :web:bootRun` runs with CWD `web/`, making `../config.yml` the repo root. Not
+   confirmed against a running container, but the CWD dependency is now gone regardless.
+
+#### The defaults question, settled
+
+`UncertaintyPipeline.java:49-51`'s in-code defaults were `minIterations=1000, stride=500, tolerance=0.001`, but
+`config.yml` used `500 / 100 / 0.0001` and, since the file always existed, its values were what actually ran; the code
+defaults were unreachable. `E3Settings` matches `config.yml`, so **no deployed behaviour changed**. `uncertaintyDefaults
+MatchTheFormerConfigFile` now pins those four numbers so the two cannot drift.
+
+#### Test correction worth recording
+
+The tightened thread test **cannot** work by thread name. `Watcher.java:40` started `new Thread(this::callback).start()` —
+an *unnamed* thread, so its name was `"Thread-N"` and a `name.contains("watch")` assertion would have passed even with the
+watcher alive. Verified empirically with a standalone probe: a thread blocked in a `gov.nist.eee.fileutils` callback has
+name `Thread-0` (name match `false`) but is found via stack-trace inspection (`true`). `noWatcherThreadExists` therefore
+walks `Thread.getAllStackTraces()` and asserts no live frame starts with `gov.nist.eee.fileutils`, which catches the
+regression at the point of reintroduction rather than only as a per-request count delta.
+
+`e3ConstructionStartsNoThreads` also lost its priming `new E3()` — that call existed only to initialise `Config`'s static
+watcher *before* the baseline was taken, so the test could not have detected a watcher that was already running. It now
+measures from a cold JVM.
+
+**Also corrected: the test counts.** Two figures in this document were wrong. Phase 3's gate claimed **96 tests, 5 failed**; the real post-Phase-3 figures were **94 tests, 0 failed, 2 skipped** (Phase 2b had already fixed the five failures §0 refers to, and `PipelineRegistryTest`'s 11 tests were already inside that 94 — the two numbers were never additive). Phase 4 added 3 tests, so the suite is now **97 tests, 0 failed, 2 skipped**, verified against the JUnit XML rather than by addition.
+
+**Gate — both green at the time of writing:**
+```
+./gradlew :core:classes :core:compileTestJava :cli:classes :cli:shadowJar :validation:classes :web:classes :web:bootJar
+./gradlew :core:test    # 97 tests, 0 failed, 2 skipped
+```
+
+`README.md` gained a Configuration section documenting all 8 surviving variables, so the replacement surface for
+`config.yml` is documented in the same change that removes it.
 
 ### Phase 5 — Fix the CLI
 
@@ -269,7 +328,7 @@ Regression checking is **manual** — there is no end-to-end test anywhere in th
 | ~~**No working host app for the manual regression check**~~ | `:web:bootJar` → `CopyProcessingSpec.getDirMode()` | **Resolved in Phase 2b** — `bootJar` builds, `bootRun` serves |
 | ~~**The 5 failing tests get misread as refactor regressions**~~ | They predated the refactor and were hidden because `:core:test` never compiled | **Resolved in Phase 2b** — all 5 fixed as stale tests + Mockito bump. 94 tests, 0 failed, 2 skipped |
 | Boot 4 / Gradle 9 deferred, not abandoned | Boot 3.5.x cannot run on Gradle 9 (see Phase 2b), and shadow 9.x cannot run on Gradle 8.14 | Both are pinned back one line. Revisit together, not piecemeal — Boot 4 means Framework 7 / Security 7 / Tomcat 11 |
-| Output silently changes during the merge | No end-to-end test exists; manual verification only | Change one phase at a time; re-run a known-good request after Phases 3, 4, and 6 (Phase 2's check is moot — it has no pipeline loading yet). **Partly mitigated in Phase 3** — `PipelineRegistryTest.e3AnalyzesThroughTheRegistry` is now the first real `E3` end-to-end test, but it is a structural check, not a golden-output comparison, so it catches broken wiring and not a changed number |
+| Output silently changes during the merge | No end-to-end test exists; manual verification only | Change one phase at a time; re-run a known-good request after Phases 3, 4, and 6 (Phase 2's check is moot — it has no pipeline loading yet). **Partly mitigated in Phase 3** — `PipelineRegistryTest.e3AnalyzesThroughTheRegistry` is now the first real `E3` end-to-end test, but it is a structural check, not a golden-output comparison, so it catches broken wiring and not a changed number. **Phase 4 is the lowest-risk phase so far** — it changed no arithmetic, only where four iteration bounds are read from, and `uncertaintyDefaultsMatchTheFormerConfigFile` pins those numbers to the values `config.yml` actually used |
 | Uncertainty not reproducible when checking by hand | `UncertaintyPipeline.java:182`/`:185` reseed per draw from a seeded root | `JDKRandomGenerator(seed)` at `:222` is deterministic — always pass an explicit `seed` when comparing. Do not bump commons-math3 |
 | Name collision on merge | `gov.nist.eee.object.OptionalKey` vs `gov.nist.eee.pipeline.optional.OptionalKey`; `gov.nist.eee.error.ErrorCode` vs `quantity/ErrorCode` | **Resolved** — both survived the Phase 1+2 merge in separate packages with no conflict. Delete only the `OptionalKey` dup. `util.Result` vs `validation.Result` are already coexisting |
 | `Model` merge throws on path conflict | `Tree.combine` → `IllegalStateException("Cannot add a leave to an already existing node")`, reached via `E3.java:151-158` | Merge order for `inputDependencies` is preserved byte-identically |

@@ -1,6 +1,6 @@
 package gov.nist.eee.pipeline.uncertainty;
 
-import gov.nist.eee.config.Config;
+import gov.nist.eee.config.E3Settings;
 import gov.nist.eee.error.E3Exception;
 import gov.nist.eee.error.ErrorCode;
 import gov.nist.eee.object.Model;
@@ -42,15 +42,7 @@ public class UncertaintyPipeline
     private Cell<List<Integer>> cAltIDs;
     private Cell<Model> cModel;
     private Cell<Result<Map<Integer, Cell<MeasureSummary>>, E3Exception>> cMeasureSummaries;
-    private final Cell<UncertaintyConfig> cConfig = Config.cConfigs.map(config -> {
-        var uncertaintyConfig = (Map<String, Object>) config.get("uncertainty");
-        return new UncertaintyConfig(
-                (int) uncertaintyConfig.getOrDefault("maxIterations", 10000),
-                (int) uncertaintyConfig.getOrDefault("minIterations", 1000),
-                (int) uncertaintyConfig.getOrDefault("stride", 500),
-                (double) uncertaintyConfig.getOrDefault("tolerance", 0.001)
-        );
-    });
+    private final UncertaintyConfig cConfig = UncertaintyConfig.from(E3Settings.getInstance());
 
     @Override
     public void setup(Stream<Input> sInput) {
@@ -80,8 +72,6 @@ public class UncertaintyPipeline
     public Result<List<Map<Integer, UncertaintyMeasureSummary>>, E3Exception> run() {
         logger.debug("Running synchronous run method of uncertainty pipeline");
 
-        var config = cConfig.sample();
-
         return cMeasureSummaries.sample().map(measureSummaries -> {
             var result = new ArrayList<Map<Integer, UncertaintyMeasureSummary>>();
 
@@ -103,10 +93,10 @@ public class UncertaintyPipeline
                 var stopConditions = summaries.values()
                         .stream()
                         .flatMap(summary -> java.util.stream.Stream.of(
-                                createMeasureStopCondition(summary, MeasureSummary::totalCosts, config.tolerance()),
-                                createMeasureStopCondition(summary, MeasureSummary::totalBenefits, config.tolerance()),
-                                createMeasureStopCondition(summary, MeasureSummary::totalCostsInvest, config.tolerance()),
-                                createMeasureStopCondition(summary, MeasureSummary::totalCostNonInvest, config.tolerance())
+                                createMeasureStopCondition(summary, MeasureSummary::totalCosts, cConfig.tolerance()),
+                                createMeasureStopCondition(summary, MeasureSummary::totalBenefits, cConfig.tolerance()),
+                                createMeasureStopCondition(summary, MeasureSummary::totalCostsInvest, cConfig.tolerance()),
+                                createMeasureStopCondition(summary, MeasureSummary::totalCostNonInvest, cConfig.tolerance())
                         ))
                         .toList();
 
@@ -118,11 +108,11 @@ public class UncertaintyPipeline
                         .toList();
 
                 run(
-                        config.maxIterations(),
+                        cConfig.maxIterations(),
                         stopConditions,
                         distributionActions,
-                        config.minIterations(),
-                        config.stride()
+                        cConfig.minIterations(),
+                        cConfig.stride()
                 );
 
                 result.add(

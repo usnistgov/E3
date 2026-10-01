@@ -16,8 +16,7 @@ public record E3Settings(
         int uncertaintyMaxIterations,
         int uncertaintyMinIterations,
         int uncertaintyStride,
-        double uncertaintyTolerance,
-        int sensitivityMaxIterations
+        double uncertaintyTolerance
 ) {
     private static final Logger logger = LoggerFactory.getLogger(E3Settings.class);
 
@@ -49,8 +48,7 @@ public record E3Settings(
                 integer(environment, "E3_UNCERTAINTY_MAX_ITERATIONS", 10000),
                 integer(environment, "E3_UNCERTAINTY_MIN_ITERATIONS", 500),
                 integer(environment, "E3_UNCERTAINTY_STRIDE", 100),
-                decimal(environment, "E3_UNCERTAINTY_TOLERANCE", 0.0001),
-                integer(environment, "E3_SENSITIVITY_MAX_ITERATIONS", 10000)
+                decimal(environment, "E3_UNCERTAINTY_TOLERANCE", 0.0001)
         );
     }
 

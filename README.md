@@ -70,5 +70,58 @@ You can now run the development server:
 
     $ python manage.py runserver
 
+## Configuration
+
+E3 is configured entirely through environment variables. There is no configuration file — an unset variable falls back to
+the default below, and a value that cannot be parsed logs a warning and also falls back to that default rather than
+failing startup. Values are read once, when the process starts.
+
+### Features
+
+Disabling a feature removes its output key entirely. A request that asks for that output then receives no value for it.
+
+| Variable | Default | Effect |
+|---|---|---|
+| `E3_ENABLE_UNCERTAINTY` | `true` | Enables the `uncertainty` pipeline and the `uncertainty` input extension |
+| `E3_ENABLE_SENSITIVITY` | `true` | Enables the `sensitivity` pipeline and the `sensitivityObjects` input extension |
+| `E3_ENABLE_EDGES` | `true` | Enables the `edges` and `edges-baseline` pipelines |
+
+The core analysis stages (`quantity`, `values`, `residualvalue`, `discounted`, `required`, `optional`,
+`baseline-measure`, `measure`) are always enabled and are not configurable.
+
+### Uncertainty analysis
+
+These bound the convergence loop. `E3_UNCERTAINTY_TOLERANCE` is the convergence threshold for the total cost and benefit
+stops; the loop runs at least `MIN_ITERATIONS` times and then checks its stops every `STRIDE` iterations, giving up after
+`MAX_ITERATIONS`.
+
+| Variable | Default |
+|---|---|
+| `E3_UNCERTAINTY_MAX_ITERATIONS` | `10000` |
+| `E3_UNCERTAINTY_MIN_ITERATIONS` | `500` |
+| `E3_UNCERTAINTY_STRIDE` | `100` |
+| `E3_UNCERTAINTY_TOLERANCE` | `0.0001` |
+
+These defaults are the values that previously shipped in `config.yml`, so behaviour is unchanged for existing
+deployments. To reproduce a specific uncertainty run, pass an explicit `seed` on the uncertainty input — an absent seed
+uses an unseeded generator and will not reproduce.
+
+### Running with different settings
+
+Locally, set them in the shell before starting E3:
+
+```bash
+E3_ENABLE_EDGES=false E3_UNCERTAINTY_MAX_ITERATIONS=5000 ./gradlew :web:bootRun
+```
+
+With `docker-compose`, add them under the `api_java` service:
+
+```yaml
+  api_java:
+    environment:
+      - E3_ENABLE_EDGES=false
+      - E3_UNCERTAINTY_MAX_ITERATIONS=5000
+```
+
 ## Technologies used
 Python, Django, PostgreSQL, Docker

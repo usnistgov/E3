@@ -13,6 +13,7 @@ import gov.nist.eee.object.input.TimestepComp;
 import gov.nist.eee.object.input.TimestepValue;
 import gov.nist.eee.output.OutputMapperRegistry;
 import gov.nist.eee.pipeline.edges.EdgesPipeline;
+import gov.nist.eee.pipeline.uncertainty.UncertaintyConfig;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -165,8 +166,6 @@ class PipelineRegistryTest {
      */
     @Test
     void e3ConstructionStartsNoThreads() throws InterruptedException {
-        new E3();
-        Thread.sleep(200);
         var before = liveThreads();
 
         for (int i = 0; i < 100; i++) new E3();
@@ -175,6 +174,59 @@ class PipelineRegistryTest {
         var after = liveThreads();
 
         assertEquals(before.size(), after.size(), "constructing 100 E3 instances started threads: " + after);
+    }
+
+    /**
+     * {@code config.yml} used to be watched by a JDK {@code WatchService} thread started from {@code Watcher}'s
+     * constructor. That class is gone, and its thread was unnamed, so it can only be detected by inspecting stack traces
+     * rather than thread names. This catches the regression where the watcher is reintroduced, not just the case where it
+     * leaks per request.
+     */
+    @Test
+    void noWatcherThreadExists() throws InterruptedException {
+        new E3();
+        Thread.sleep(500);
+
+        for (var entry : Thread.getAllStackTraces().entrySet()) {
+            if (!entry.getKey().isAlive()) continue;
+            for (var frame : entry.getKey().getStackTrace())
+                assertFalse(frame.getClassName().startsWith("gov.nist.eee.fileutils"),
+                        "a file watcher thread is alive: " + entry.getKey().getName());
+        }
+    }
+
+    /**
+     * {@link UncertaintyConfig} is the only bridge from {@link E3Settings} to the uncertainty loop, so a wiring mistake
+     * there would silently run the loop on the in-code defaults rather than the configured ones.
+     */
+    @Test
+    void uncertaintyConfigFollowsTheSettings() {
+        var settings = E3Settings.from(Map.of(
+                "E3_UNCERTAINTY_MAX_ITERATIONS", "42",
+                "E3_UNCERTAINTY_MIN_ITERATIONS", "7",
+                "E3_UNCERTAINTY_STRIDE", "3",
+                "E3_UNCERTAINTY_TOLERANCE", "0.25"));
+
+        var config = UncertaintyConfig.from(settings);
+
+        assertEquals(42, config.maxIterations());
+        assertEquals(7, config.minIterations());
+        assertEquals(3, config.stride());
+        assertEquals(0.25, config.tolerance());
+    }
+
+    /**
+     * The defaults must keep matching the values that shipped in {@code config.yml}, since that file was the effective
+     * configuration for every deployment that predates the move to environment variables.
+     */
+    @Test
+    void uncertaintyDefaultsMatchTheFormerConfigFile() {
+        var config = UncertaintyConfig.from(E3Settings.from(Map.of()));
+
+        assertEquals(10000, config.maxIterations());
+        assertEquals(500, config.minIterations());
+        assertEquals(100, config.stride());
+        assertEquals(0.0001, config.tolerance());
     }
 
     private static List<String> liveThreads() {
