@@ -32,7 +32,7 @@ import static gov.nist.eee.pipeline.uncertainty.UncertaintyErrorCode.E0003_NO_VA
 @OutputMapper(ResultListMapper.class)
 public class UncertaintyPipeline
         extends SynchronousPipeline<Result<List<Map<Integer, UncertaintyMeasureSummary>>, E3Exception>>
-        implements IWithDependency, IWithInput {
+        implements IWithDependency, IWithInput, IWithSettings {
     private static final Logger logger = LoggerFactory.getLogger(UncertaintyPipeline.class);
     public static final String TREE_PATTERN = "[.\\[\\]]+";
 
@@ -42,7 +42,13 @@ public class UncertaintyPipeline
     private Cell<List<Integer>> cAltIDs;
     private Cell<Model> cModel;
     private Cell<Result<Map<Integer, Cell<MeasureSummary>>, E3Exception>> cMeasureSummaries;
-    private final UncertaintyConfig cConfig = UncertaintyConfig.from(E3Settings.getInstance());
+    private UncertaintyConfig cConfig = UncertaintyConfig.from(E3Settings.getInstance());
+
+    @Override
+    public void setupSettings(E3Settings settings) {
+        logger.trace("Setting up uncertainty pipeline settings");
+        cConfig = UncertaintyConfig.from(settings);
+    }
 
     @Override
     public void setup(Stream<Input> sInput) {

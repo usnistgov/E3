@@ -6,6 +6,7 @@ import com.github.dexecutor.core.ExecutionConfig;
 import com.github.dexecutor.core.graph.LevelOrderTraversar;
 import com.github.dexecutor.core.graph.StringTraversarAction;
 import com.github.dexecutor.core.task.Task;
+import gov.nist.eee.config.E3Settings;
 import gov.nist.eee.object.Model;
 import gov.nist.eee.object.input.Analysis;
 import gov.nist.eee.object.input.Input;
@@ -37,9 +38,19 @@ public class E3 {
     private final Map<Class<?>, SynchronousPipeline<?>> synchronousPipelines = new HashMap<>();
     private Cell<List<String>> cRequestedOutputs;
 
+    /**
+     * The settings of this analysis, handed to every pipeline that asks for them through {@link IWithSettings}.
+     */
+    private final E3Settings settings;
+
     public E3() {
+        this(E3Settings.getInstance());
+    }
+
+    public E3(final E3Settings settings) {
         logger.trace("Initializing E3");
 
+        this.settings = settings;
         cOutputMappers = new Cell<>(OutputMapperRegistry.mappers());
 
         Transaction.runVoid(this::initializationTransaction);
@@ -61,7 +72,7 @@ public class E3 {
     }
 
     private void initializationTransaction() {
-        Cell<Map<Class<?>, Cell<?>>> definitions = new Cell<>(setup(PipelineRegistry.pipelines()));
+        Cell<Map<Class<?>, Cell<?>>> definitions = new Cell<>(setup(PipelineRegistry.pipelines(settings)));
 
         var pipelineOutputs = definitions.lift(cOutputMappers, E3::createPipelineOutputs);
 
@@ -99,6 +110,10 @@ public class E3 {
             @Override
             public IPipeline<?> execute() {
                 var pipeline = pipelines.get(pipelineClass);
+
+                // Before setup, so a pipeline can read its configuration while wiring up.
+                if (pipeline instanceof IWithSettings withSettings) withSettings.setupSettings(settings);
+
                 pipeline.setup(sInput);
 
                 if (pipeline instanceof IWithAssignableInputs assignableInputPipeline)

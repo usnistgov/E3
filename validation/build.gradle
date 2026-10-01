@@ -10,6 +10,10 @@ repositories {
 }
 
 dependencies {
+    // Needed for Input/Analysis/Alternative/Bcn and InputExtensionRegistry, which the InputParser binds.
+    implementation project(":core")
+
+    testImplementation testFixtures(project(":core"))
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.8.1'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.8.1'
 

@@ -41,6 +41,36 @@ public record Analysis (
     @Nullable Double reinvestRate,
     @Nullable Double federalIncomeRate,
     @Nullable Double otherIncomeRate,
-    @Nullable Location location,
-    int baseAlternative
-){}
+        @Nullable Location location,
+        int baseAlternative
+){
+    /**
+     * Returns a copy of this analysis that reports the given outputs, leaving every other value untouched.
+     *
+     * <p>{@link Analysis} is a record, so overriding one value means restating all of them.
+     *
+     * @param outputObjects The outputs to report instead of this analysis' own.
+     * @return A copy of this analysis with the given outputs.
+     */
+    public Analysis withOutputObjects(final List<String> outputObjects) {
+        return new Analysis(
+                type,
+                projectType,
+                outputObjects,
+                studyPeriod,
+                timestepValue,
+                timestepComp,
+                outputReal,
+                interestRate,
+                discountRateReal,
+                discountRateNominal,
+                inflationRate,
+                marr,
+                reinvestRate,
+                federalIncomeRate,
+                otherIncomeRate,
+                location,
+                baseAlternative
+        );
+    }
+}

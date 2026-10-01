@@ -12,11 +12,12 @@ repositories {
 }
 
 application {
-    mainClass = 'gov.nist.eee.cli.E3'
+    mainClass = 'gov.nist.eee.cli.E3Cli'
 }
 
 dependencies {
     implementation project(":core")
+    implementation project(":validation")
 
     // https://mvnrepository.com/artifact/info.picocli/picocli
     implementation group: 'info.picocli', name: 'picocli', version: '4.6.3'
@@ -26,6 +27,7 @@ dependencies {
     // https://mvnrepository.com/artifact/ch.qos.logback/logback-classic
     implementation group: 'ch.qos.logback', name: 'logback-classic', version: '1.3.0-alpha16'
 
+    testImplementation testFixtures(project(":core"))
     testImplementation 'org.junit.jupiter:junit-jupiter-api:5.8.1'
     testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.8.1'
 }

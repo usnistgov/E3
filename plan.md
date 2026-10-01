@@ -47,7 +47,7 @@ quantity → value → residualvalue → discounted → {required, optional} →
 settings.gradle → include 'core', 'cli', 'web', 'validation'
                              ▲ ▲       ▲
                              └─────────┴───────┘   (cli and web both depend on core)
-                                        core ──► validation   (for InputParser only)
+                                        validation ──► core   (for InputParser only)
 ```
 
 | Project | Owns |
@@ -269,6 +269,29 @@ measures from a cold JVM.
 - use `InputParser` for binding
 - read the schema from core (the colliding cli's copy of `e3-request-schema.json` is already deleted, so `E3.java:48`'s context-classloader lookup now resolves core's copy deterministically)
 - add `@Parameters(index="1", arity="0..1") String outputObjects` and an `--enable/--disable` pair that only overrides the same env vars the rest of the system reads
+
+**Phase 5 is done.** What landed, and what the tests then found:
+
+| Change | Where |
+|---|---|
+| `IWithSettings` capability, `E3(E3Settings)`, `E3()` delegating | `core/E3.java`, `core/.../IWithSettings.java`, `UncertaintyPipeline` |
+| `InputParser` (validates, then binds the three parts + registry-driven extensions) | `validation/.../InputParser.java`, `InvalidRequestException` |
+| `-o/--output`, positional `OUTPUT_OBJECTS`, repeatable `--enable/--disable`, clean exit codes | `cli/.../E3Cli.java` |
+| stderr-only WARN logging, so stdout stays pure JSON | `cli/src/main/resources/logback.xml` |
+| Shared valid request fixture, used by both modules' tests | `core/src/testFixtures/resources/sample-request.json` |
+
+Four defects that only surfaced by running it, not by reading it:
+- **Serialization was completely broken.** The output records keep their values in `private`/`protected` fields with no accessors. Spring Boot is configured with `spring.jackson.visibility.all=any` (`web/src/main/resources/application.properties:3`), so web serializes them; the CLI's mapper did not, so every run died with `NoSerializerFound … RequiredCashflow`. The CLI mapper now mirrors the web configuration. This is §5's wire-contract rule, and it is the reason response keys are Java field names.
+- **`-o/--output` never worked.** `names = {"-o, --output"}` registers one literal name, so `--output` was rejected as an unknown option. The synopsis rendered it plausibly, which is why it survived. Now `{"-o", "--output"}`.
+- **Expected failures printed a colored stack trace.** picocli hands an execution-exception handler the *cause*, discarding the wrapper's message, so a missing file reported only its own path. Causes are now logged at debug and the user-facing message is kept.
+- **Colour leaked into redirected logs.** `Ansi.AUTO` consults `System.console()`, which on a current JDK is non-null even when redirected. Now `Ansi.OFF` throughout.
+
+Verified by running both paths on the same request: CLI and web produce **byte-identical** output (`optional`/`required`/`measure`, 24 series + `altId` per alternative). Tests: core 97 (unchanged), validation 8 new, cli 9 new.
+
+Left open, deliberately:
+- `cli` and `validation` resolve **Jackson 2.15.2** (pulled in by `json-schema-validator:1.0.86`) while `web` resolves **2.21.4** from Spring Boot. Output currently matches, but the two paths are not provably running the same mapper version. Worth aligning `json-schema-validator` in its own phase.
+- `InputParser`'s public constructor does `new E3().getValidationSchema()`, building a whole default `E3` just to reach a classpath resource, and using the environment settings rather than the ones passed in. Load the resource directly.
+- The `ResultNonSequenceOutputMapper` warnings (`Error 0x0000: This region is unreachable in normal execution`) appear on **both** paths for this request, so they are pre-existing product behaviour, not a Phase 5 regression.
 
 ### Phase 6 — Web
 
