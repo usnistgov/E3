@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'gov.nist'
-version = '2.0.0'
+version = '2.0.1'
 
 repositories {
     mavenCentral()
@@ -56,11 +56,11 @@ test {
 tasks.register('dockerBuild', Exec) {
     group = "docker"
     dependsOn bootJar
-    commandLine "./build-docker.sh"
+    commandLine "./docker-build.sh", project.version.toString()
 }
 
 tasks.register('dockerPush', Exec) {
     group = "docker"
     dependsOn dockerBuild
-    commandLine "./docker-push.sh"
+    commandLine "./docker-push.sh", project.version.toString()
 }

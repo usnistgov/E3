@@ -563,7 +563,7 @@ public class MeasureSummaryPipeline
             MeasureSummary baselineSummary
     ) {
         var result = new HashMap<Integer, Cell<MeasureSummary>>();
-        var cBaselineRequiredCashflow = Cell.switchC(cBaselineAltID.map(required::get));
+        var cBaselineRequiredCashflow = required.get(baselineAltID);
 
         for (var entry : required.entrySet()) {
             var altID = entry.getKey();

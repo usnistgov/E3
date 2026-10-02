@@ -1,4 +1,7 @@
 #!/bin/bash
 
-# Push iamge
-docker push dockreg.el.nist.gov/e3/api:java
+VERSION=${1:?Usage: docker-push.sh <version>}
+
+# Push image
+docker push "docker.nist.gov:4567/eldst/e3/server:${VERSION}" &&
+    docker push "docker.nist.gov:4567/eldst/e3/server:latest"
