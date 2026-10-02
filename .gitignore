@@ -10,3 +10,4 @@ bin/
 __pycache__/
 stress_samples-*/
 stress_test/
+.env

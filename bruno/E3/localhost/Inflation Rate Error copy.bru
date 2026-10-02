@@ -1,17 +1,19 @@
 meta {
-  name: Inflation Rate Error
+  name: Inflation Rate Error copy
   type: http
-  seq: 1
+  seq: 2
 }
 
 post {
-  url: http://e3test.el.nist.gov/api/v2/analysis
+  url: http://localhost:8080/api/v2/analysis
   body: json
-  auth: none
+  auth: apikey
 }
 
-headers {
-  Authorization: Api-Key: DqhbpzAiCT2W.cfd82432-c8d9-4a1d-a277-a26faa1e83c1
+auth:apikey {
+  key: Authorization
+  value: Api-Key: {{process.env.LOCALHOST_API_KEY}}
+  placement: header
 }
 
 body:json {
