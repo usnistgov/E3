@@ -1,4 +1,4 @@
-FROM eclipse-temurin:25-jre
+FROM eclipse-temurin:26-jre
 
 RUN groupadd spring && useradd spring -g spring
 USER spring:spring
