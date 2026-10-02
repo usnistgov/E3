@@ -11,3 +11,4 @@ __pycache__/
 stress_samples-*/
 stress_test/
 .env
+oauth2.properties
