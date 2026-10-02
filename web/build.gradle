@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'gov.nist'
-version = '2.0.1'
+version = '2.0.2'
 
 repositories {
     mavenCentral()
@@ -40,6 +40,10 @@ dependencies {
     testImplementation 'org.testcontainers:testcontainers-postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
+}
+
+springBoot {
+    buildInfo()
 }
 
 bootRun {

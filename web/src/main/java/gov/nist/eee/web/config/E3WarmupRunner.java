@@ -6,11 +6,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Component;
 
 @Component
 public class E3WarmupRunner implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(E3WarmupRunner.class);
+
+    private final BuildProperties buildProperties;
+
+    public E3WarmupRunner(BuildProperties buildProperties) {
+        this.buildProperties = buildProperties;
+    }
 
     /**
      * Builds and discards one {@code E3} at startup, so that a misconfigured engine fails the boot rather than the first
@@ -26,6 +33,8 @@ public class E3WarmupRunner implements ApplicationRunner {
      */
     @Override
     public void run(ApplicationArguments args) {
+        log.info("Starting E3 web version {}", buildProperties.getVersion());
+
         var settings = E3Settings.getInstance();
         new E3(settings);
 
