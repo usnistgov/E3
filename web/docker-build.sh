@@ -1,14 +1,20 @@
 #!/bin/bash
 
-VERSION=${1:?Usage: build-docker.sh <version>}
+set -euo pipefail
+
+VERSION=${1:?Usage: docker-build.sh <version>}
+JAR_FILE="build/libs/web-${VERSION}.jar"
+
+if [[ ! -f "$JAR_FILE" ]]; then
+    printf 'Missing JAR: %s. Build the matching archive with ./gradlew :web:bootJar from the repository root.\n' "$JAR_FILE" >&2
+    exit 1
+fi
 
 # Ensure we are in dependency directory
 rm -rf build/dependency
 mkdir -p build/dependency
-cd build/dependency || exit
-
-# Exclude plain jar.
-JAR_FILE=$(find ../libs -name "*.jar" -a ! -name "*-plain.jar")
+cd build/dependency
+JAR_FILE="../libs/web-${VERSION}.jar"
 
 # Explode jar
 jar -xf "$JAR_FILE"

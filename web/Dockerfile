@@ -3,7 +3,7 @@ FROM eclipse-temurin:25-jre
 RUN groupadd spring && useradd spring -g spring
 USER spring:spring
 
-ARG DEPENDENCY=target/dependency
+ARG DEPENDENCY=build/dependency
 
 COPY ${DEPENDENCY}/BOOT-INF/lib /app/lib
 COPY ${DEPENDENCY}/META-INF /app/META-INF
